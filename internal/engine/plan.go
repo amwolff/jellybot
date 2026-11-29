@@ -188,6 +188,8 @@ type Counts struct {
 	// Warnings counts the warnings of the rows that are not skipped, and
 	// ReadyWarnings those of the rows that the apply step includes.
 	Warnings, ReadyWarnings int
+	// Others counts the other files of the scan (see Walk).
+	Others int
 }
 
 // Plan holds the rows of a scan and computes their destinations.
@@ -196,6 +198,9 @@ type Plan struct {
 	Layout jellyfin.Layout
 	Gen    int
 	Rows   []*Row
+	// Others are the other files of the scan (see Walk), relative to the
+	// source root. The apply step leaves them in the source.
+	Others []string
 	Done   bool
 	Err    error
 
@@ -273,6 +278,10 @@ func (p *Plan) Handle(e Event) bool {
 		p.dirty = true
 		return true
 
+	case Others:
+		p.Others = e.Rels
+		return true
+
 	case Done:
 		p.Done, p.Err = true, e.Err
 		return true
@@ -285,6 +294,7 @@ func (p *Plan) Counts() Counts {
 	p.Sync()
 	var c Counts
 	c.Total = len(p.Rows)
+	c.Others = len(p.Others)
 	for _, r := range p.Rows {
 		switch r.State {
 		case StatePending, StateWorking:
@@ -677,8 +687,18 @@ func (p *Plan) WriteText(w io.Writer) error {
 		}
 	}
 	c := p.Counts()
-	_, err := fmt.Fprintf(w, "\n%d files: %d matched, %d ambiguous, %d unmatched, %d failed, %d conflicts, %d warnings; %d ready (%s)\n",
-		c.Total, c.Matched, c.Ambiguous, c.Unmatched, c.Failed, c.Conflicts, c.Warnings, c.Ready, HumanBytes(c.ReadyBytes))
+	if _, err := fmt.Fprintf(w, "\n%d files: %d matched, %d ambiguous, %d unmatched, %d failed, %d conflicts, %d warnings; %d ready (%s)\n",
+		c.Total, c.Matched, c.Ambiguous, c.Unmatched, c.Failed, c.Conflicts, c.Warnings, c.Ready, HumanBytes(c.ReadyBytes)); err != nil {
+		return err
+	}
+	var line string
+	switch {
+	case c.Others == 1:
+		line = "1 other file (not a media file, a sidecar, or a cover) stays in the source\n"
+	case c.Others > 1:
+		line = fmt.Sprintf("%d other files (not media files, sidecars, or covers) stay in the source\n", c.Others)
+	}
+	_, err := io.WriteString(w, line)
 	return err
 }
 

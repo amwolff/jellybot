@@ -391,8 +391,9 @@ func (m *Model) move(delta int) {
 	m.clampScroll()
 }
 
-// Layout: title, header, rule, body, rule, detail, status, help or prompt.
-const chromeHeight = 7
+// Layout: title, header, rule, body, rule, detail, settings, counts, help
+// or prompt.
+const chromeHeight = 8
 
 func (m *Model) bodyHeight() int {
 	h := m.height - chromeHeight
@@ -505,8 +506,11 @@ func (m *Model) render() string {
 	}
 	if len(m.plan.Rows) == 0 {
 		msg := "no media files"
-		if !m.plan.Done {
+		switch {
+		case !m.plan.Done:
 			msg = m.spinner.View() + " scanning…"
+		case len(m.plan.Others) > 0:
+			msg += " (" + othersText(len(m.plan.Others)) + ")"
 		}
 		body = append(body, pad(msg, lw)+sep)
 	}
@@ -519,7 +523,8 @@ func (m *Model) render() string {
 
 	line(styleRule.Render(strings.Repeat("─", lw+1) + "┴" + strings.Repeat("─", rw+1)))
 	line(truncate(m.detail(), w))
-	line(truncate(m.status(), w))
+	line(truncate(m.settings(), w))
+	line(truncate(m.counts(), w))
 
 	switch {
 	case m.applying:
@@ -661,8 +666,9 @@ func (m *Model) detail() string {
 	return src
 }
 
-func (m *Model) status() string {
-	c := m.plan.Counts()
+// settings describes the settings of the apply step and the scan, for the
+// first status line.
+func (m *Model) settings() string {
 	parts := []string{
 		"mode: " + strings.ToUpper(m.mode.String()),
 		"recursive: " + map[bool]string{true: "on", false: "off"}[m.recursive],
@@ -673,30 +679,47 @@ func (m *Model) status() string {
 	if s := m.cfg.Owner.String(); s != "" {
 		parts = append(parts, "chown "+s)
 	}
-	counts := fmt.Sprintf("%d/%d matched", c.Matched, c.Total)
+	return " " + strings.Join(parts, " · ")
+}
+
+// counts summarizes the plan, for the second status line.
+func (m *Model) counts() string {
+	c := m.plan.Counts()
+	s := fmt.Sprintf("%d/%d matched", c.Matched, c.Total)
 	if c.Busy > 0 {
-		counts += fmt.Sprintf(", %d busy", c.Busy)
+		s += fmt.Sprintf(", %d busy", c.Busy)
 	}
 	if c.Ambiguous > 0 {
-		counts += fmt.Sprintf(", %d ambiguous", c.Ambiguous)
+		s += fmt.Sprintf(", %d ambiguous", c.Ambiguous)
 	}
 	if c.Unmatched > 0 {
-		counts += fmt.Sprintf(", %d unmatched", c.Unmatched)
+		s += fmt.Sprintf(", %d unmatched", c.Unmatched)
 	}
 	if c.Failed > 0 {
-		counts += fmt.Sprintf(", %d failed", c.Failed)
+		s += fmt.Sprintf(", %d failed", c.Failed)
 	}
 	if c.Conflicts > 0 {
-		counts += fmt.Sprintf(", %d conflicts", c.Conflicts)
+		s += fmt.Sprintf(", %d conflicts", c.Conflicts)
 	}
 	switch {
 	case c.Warnings == 1:
-		counts += ", 1 warning"
+		s += ", 1 warning"
 	case c.Warnings > 1:
-		counts += fmt.Sprintf(", %d warnings", c.Warnings)
+		s += fmt.Sprintf(", %d warnings", c.Warnings)
 	}
-	parts = append(parts, counts, fmt.Sprintf("ready: %d (%s)", c.Ready, engine.HumanBytes(c.ReadyBytes)))
+	parts := []string{s, fmt.Sprintf("ready: %d (%s)", c.Ready, engine.HumanBytes(c.ReadyBytes))}
+	if c.Others > 0 {
+		parts = append(parts, othersText(c.Others))
+	}
 	return " " + strings.Join(parts, " · ")
+}
+
+// othersText describes n other files of the scan (see engine.Walk).
+func othersText(n int) string {
+	if n == 1 {
+		return "1 other file"
+	}
+	return fmt.Sprintf("%d other files", n)
 }
 
 // pad pads s with spaces to width w (in terminal cells).

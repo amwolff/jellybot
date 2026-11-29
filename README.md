@@ -34,6 +34,8 @@ jellybot plan SOURCE DESTINATION   # dry run: print the plan, change nothing
 
 Unmatched files stay in `SOURCE`. To send one to `Unidentified/`, press `u` on its row. The file keeps its name and its path below `SOURCE`. With `--unidentified-flat`, it keeps only its name.
 
+Files that are not media files, sidecars, or covers (an `.nfo` file, for example) also stay in `SOURCE`. jellybot does not list them, but it tells how many the scan found: `12 other files` in the status line and in the summary of `jellybot plan`. Without `-r`, the scan finds only the files directly in `SOURCE`.
+
 ### Flags
 
 Each flag also reads an environment variable: `--tmdb-api-key` reads `JELLYBOT_TMDB_API_KEY`, and so on.

@@ -55,6 +55,14 @@ type Identified struct {
 	Err    error
 }
 
+// Others reports the other files of a scan (see Walk). Scan sends it after
+// the Found events.
+type Others struct {
+	Gen int
+	// Rels are relative to the source root.
+	Rels []string
+}
+
 // Done reports the end of a scan. Err is set if the walk failed.
 type Done struct {
 	Gen int
@@ -64,6 +72,7 @@ type Done struct {
 func (e Found) generation() int      { return e.Gen }
 func (e Progress) generation() int   { return e.Gen }
 func (e Identified) generation() int { return e.Gen }
+func (e Others) generation() int     { return e.Gen }
 func (e Done) generation() int       { return e.Gen }
 
 // Scanner finds and identifies media files.
@@ -76,7 +85,7 @@ type Scanner struct {
 // it identifies the files with opts.Jobs workers. Done is the last event.
 // Scan returns when the scan is complete or ctx is canceled.
 func (s *Scanner) Scan(ctx context.Context, gen int, opts Options, emit func(Event)) {
-	rows, err := Walk(opts)
+	rows, others, err := Walk(opts)
 	if err != nil {
 		emit(Done{Gen: gen, Err: err})
 		return
@@ -84,6 +93,7 @@ func (s *Scanner) Scan(ctx context.Context, gen int, opts Options, emit func(Eve
 	for _, r := range rows {
 		emit(Found{Gen: gen, Row: r})
 	}
+	emit(Others{Gen: gen, Rels: others})
 
 	work := make(chan Row)
 	var wg sync.WaitGroup
@@ -141,7 +151,12 @@ func (s *Scanner) identify(ctx context.Context, gen int, opts Options, r Row, em
 // is inside the source. Sidecars are next to their main file, or in a
 // subtitle directory (see subtitleDirs) next to it. Each audio file also
 // gets the covers of its album (see albumCovers).
-func Walk(opts Options) ([]Row, error) {
+//
+// Walk also returns the other files in the directories that it lists,
+// sorted: the files that are not media files, and not the sidecars, the
+// covers, or the warnings of a media file. The apply step leaves them in
+// the source.
+func Walk(opts Options) ([]Row, []string, error) {
 	dirs := make(map[string]*dirEntries)
 	get := func(dir string) *dirEntries {
 		d := dirs[dir]
@@ -181,12 +196,12 @@ func Walk(opts Options) ([]Row, error) {
 			return nil
 		})
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	} else {
 		entries, err := os.ReadDir(opts.Source)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		root := get(opts.Source)
 		for _, e := range entries {
@@ -213,7 +228,38 @@ func Walk(opts Options) ([]Row, error) {
 		}
 	}
 	slices.SortFunc(rows, func(a, b Row) int { return cmp.Compare(a.Rel, b.Rel) })
-	return rows, nil
+	return rows, otherFiles(opts.Source, dirs, rows), nil
+}
+
+// otherFiles returns the files of dirs that are not in rows, sorted.
+func otherFiles(root string, dirs map[string]*dirEntries, rows []Row) []string {
+	used := make(map[string]bool)
+	for _, r := range rows {
+		used[r.Rel] = true
+		for _, sc := range r.Sidecars {
+			used[sc.Rel] = true
+		}
+		for _, w := range r.Warnings {
+			used[w.Rel] = true
+		}
+		for _, c := range r.AlbumCovers {
+			used[c.Rel] = true
+		}
+	}
+	var out []string
+	for dir, d := range dirs {
+		for _, e := range d.files {
+			if hidden(e.Name()) || !e.Type().IsRegular() {
+				continue
+			}
+			rel, err := filepath.Rel(root, filepath.Join(dir, e.Name()))
+			if err == nil && !used[rel] {
+				out = append(out, rel)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // subtitleDirs are the names, in lower case, of the directories that hold

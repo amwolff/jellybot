@@ -42,6 +42,16 @@ func writeData(t *testing.T, root, rel, data string) {
 	}
 }
 
+func checkOthers(t *testing.T, got []string, want ...string) {
+	t.Helper()
+	for i := range want {
+		want[i] = filepath.FromSlash(want[i])
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("others = %q, want %q", got, want)
+	}
+}
+
 func rels(rows []Row) []string {
 	var out []string
 	for _, r := range rows {
@@ -94,7 +104,7 @@ func TestWalkSubtitleDirs(t *testing.T) {
 		"  " + j("Subs/Movie.2020.fr.srt") + " .fr.srt",
 	}
 
-	got, err := Walk(Options{Source: src, Dest: t.TempDir()})
+	got, others, err := Walk(Options{Source: src, Dest: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,8 +112,10 @@ func TestWalkSubtitleDirs(t *testing.T) {
 	if g := rels(got); !slices.Equal(g, want) {
 		t.Fatalf("Walk =\n%s\nwant\n%s", strings.Join(g, "\n"), strings.Join(want, "\n"))
 	}
+	// Without recursion, only the files of the source count.
+	checkOthers(t, others)
 
-	got, err = Walk(Options{Source: src, Dest: t.TempDir(), Recursive: true})
+	got, others, err = Walk(Options{Source: src, Dest: t.TempDir(), Recursive: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,6 +131,14 @@ func TestWalkSubtitleDirs(t *testing.T) {
 	if g := rels(got); !slices.Equal(g, want) {
 		t.Fatalf("recursive Walk =\n%s\nwant\n%s", strings.Join(g, "\n"), strings.Join(want, "\n"))
 	}
+	// The sidecars from Subs are not other files.
+	checkOthers(t, others,
+		"Subs/deeper/Movie.2020.de.srt",
+		"Subs/notes.nfo",
+		"Subs/song.lrc",
+		"anime/Sub/English.srt",
+		"show/Subtitles/English.srt",
+	)
 }
 
 func TestWalkVobSubAndText(t *testing.T) {
@@ -145,7 +165,7 @@ func TestWalkVobSubAndText(t *testing.T) {
 	write(t, src, "song.flac", 10)
 	writeData(t, src, "song.txt", microDVD) // lyrics for Jellyfin, not subtitles
 
-	got, err := Walk(Options{Source: src, Dest: t.TempDir()})
+	got, others, err := Walk(Options{Source: src, Dest: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,6 +189,8 @@ func TestWalkVobSubAndText(t *testing.T) {
 	if g := rels(got); !slices.Equal(g, want) {
 		t.Fatalf("Walk =\n%s\nwant\n%s", strings.Join(g, "\n"), strings.Join(want, "\n"))
 	}
+	// The files with warnings are not other files.
+	checkOthers(t, others, "Movie.info.txt", "song.txt")
 }
 
 func TestLooseSuffix(t *testing.T) {
@@ -216,7 +238,7 @@ func TestWalkCovers(t *testing.T) {
 	write(t, src, "F/Live/01.flac", 10)
 	write(t, src, "F/cover.jpg", 10)
 
-	got, err := Walk(Options{Source: src, Recursive: true})
+	got, others, err := Walk(Options{Source: src, Recursive: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,11 +266,12 @@ func TestWalkCovers(t *testing.T) {
 	if g := rels(got); !slices.Equal(g, want) {
 		t.Fatalf("Walk =\n%s\nwant\n%s", strings.Join(g, "\n"), strings.Join(want, "\n"))
 	}
+	checkOthers(t, others, "A/default.jpg", "A/front.jpg", "E/folder.jpg", "F/cover.jpg")
 
 	// Without recursion, the covers are those of the source.
 	sub := filepath.Join(src, "B", "CD1")
 	write(t, sub, "cover.jpg", 10)
-	got, err = Walk(Options{Source: sub})
+	got, _, err = Walk(Options{Source: sub})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,10 +321,11 @@ func TestWalk(t *testing.T) {
 	write(t, src, "notes.txt", 10)
 	write(t, src, ".hidden.mkv", 10)
 	write(t, src, "sub/ep1 lol.mkv", 10)
+	write(t, src, "sub/info.nfo", 10)
 	write(t, src, ".git/x.mkv", 10)
 	write(t, src, "library/Movies/x.mkv", 10)
 
-	got, err := Walk(Options{Source: src, Dest: filepath.Join(src, "library")})
+	got, others, err := Walk(Options{Source: src, Dest: filepath.Join(src, "library")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,8 +342,9 @@ func TestWalk(t *testing.T) {
 	if g := rels(got); !slices.Equal(g, want) {
 		t.Fatalf("Walk =\n%s\nwant\n%s", strings.Join(g, "\n"), strings.Join(want, "\n"))
 	}
+	checkOthers(t, others, "notes.txt", "orphan.srt")
 
-	got, err = Walk(Options{Source: src, Dest: filepath.Join(src, "library"), Recursive: true})
+	got, others, err = Walk(Options{Source: src, Dest: filepath.Join(src, "library"), Recursive: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -332,6 +357,8 @@ func TestWalk(t *testing.T) {
 	if g := rels(got); !slices.Equal(g, want) {
 		t.Fatalf("recursive Walk =\n%s\nwant\n%s", strings.Join(g, "\n"), strings.Join(want, "\n"))
 	}
+	// Not the hidden files or the destination.
+	checkOthers(t, others, "notes.txt", "orphan.srt", "sub/info.nfo")
 }
 
 func movie(title string, year, tmdbID int) *ident.Identity {
@@ -786,6 +813,8 @@ func TestScan(t *testing.T) {
 	write(t, src, "a.mkv", 200_000)
 	write(t, src, "b.mkv", 200_000)
 	write(t, src, "sub/c.mkv", 200_000)
+	write(t, src, "a.nfo", 10)
+	write(t, src, "sub/c.nfo", 10)
 
 	s := providertest.Store(t)
 	sc := &Scanner{Identifier: &ident.Identifier{Store: s}}
@@ -806,6 +835,16 @@ func TestScan(t *testing.T) {
 	if !p.Done || p.Err != nil || len(p.Rows) != 2 {
 		t.Fatalf("plan: done %v, err %v, rows %d", p.Done, p.Err, len(p.Rows))
 	}
+	if c := p.Counts(); c.Others != 1 || p.Others[0] != "a.nfo" {
+		t.Fatalf("others = %q, count %d", p.Others, c.Others)
+	}
+	var out strings.Builder
+	if err := p.WriteText(&out); err != nil {
+		t.Fatal(err)
+	}
+	if want := "\n1 other file (not a media file, a sidecar, or a cover) stays in the source\n"; !strings.HasSuffix(out.String(), want) {
+		t.Fatalf("WriteText =\n%s\nwant the suffix %q", out.String(), want)
+	}
 	for _, r := range p.Rows {
 		// Without a TMDB key, videos are unmatched.
 		if r.State != StateUnmatched || !strings.HasPrefix(r.Result.Reason, "no TMDB key") {
@@ -814,8 +853,16 @@ func TestScan(t *testing.T) {
 	}
 
 	opts.Recursive = true
-	if p := run(opts); len(p.Rows) != 3 {
-		t.Fatalf("recursive rows = %d", len(p.Rows))
+	p = run(opts)
+	if len(p.Rows) != 3 || p.Counts().Others != 2 {
+		t.Fatalf("recursive rows = %d, others %q", len(p.Rows), p.Others)
+	}
+	out.Reset()
+	if err := p.WriteText(&out); err != nil {
+		t.Fatal(err)
+	}
+	if want := "\n2 other files (not media files, sidecars, or covers) stay in the source\n"; !strings.HasSuffix(out.String(), want) {
+		t.Fatalf("WriteText =\n%s\nwant the suffix %q", out.String(), want)
 	}
 
 	// A canceled scan stops and still reports Done.

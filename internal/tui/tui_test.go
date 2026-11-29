@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -101,6 +102,9 @@ func TestModel(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(src, "folder.jpg"), []byte("not really a cover"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(src, "notes.nfo"), []byte("ripped by someone"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	writeWAV(t, filepath.Join(src, "mystery noise.wav"))
 	if err := os.MkdirAll(filepath.Join(src, "deeper"), 0o750); err != nil {
 		t.Fatal(err)
@@ -136,6 +140,8 @@ func TestModel(t *testing.T) {
 		"recursive: off",
 		"chmod F0640",
 		"1/2 matched",
+		"ready: 1 (",
+		") · 1 other file\n",
 	} {
 		if !strings.Contains(v, want) {
 			t.Fatalf("view lacks %q:\n%s", want, v)
@@ -300,6 +306,48 @@ func TestModelSubtitles(t *testing.T) {
 		t.Fatalf("confirmation:\n%s", v)
 	}
 	h.press("n")
+}
+
+func TestNoMediaFiles(t *testing.T) {
+	m := New(context.Background(), Config{Layout: jellyfin.DefaultLayout})
+	m.plan = engine.NewPlan(engine.Options{Source: t.TempDir(), Dest: t.TempDir()}, jellyfin.DefaultLayout, 1)
+	m.plan.Handle(engine.Others{Gen: 1, Rels: []string{"a.nfo", "b.jpg"}})
+	m.plan.Handle(engine.Done{Gen: 1})
+	v := ansi.Strip(m.render())
+	for _, want := range []string{"no media files (2 other files)", "0/0 matched · ready: 0 (0 B) · 2 other files"} {
+		if !strings.Contains(v, want) {
+			t.Fatalf("view lacks %q:\n%s", want, v)
+		}
+	}
+}
+
+// TestStatusLines checks that the settings and the counts of a busy plan
+// fit in 80 columns, on lines of their own.
+func TestStatusLines(t *testing.T) {
+	m := New(context.Background(), Config{
+		Layout: jellyfin.DefaultLayout,
+		Modes:  fsop.Modes{Dir: 0o750, HasDir: true, File: 0o640, HasFile: true},
+		Owner:  fsop.Owner{UID: 1000, GID: 1000, Set: true},
+	})
+	m.plan = engine.NewPlan(engine.Options{Source: t.TempDir(), Dest: t.TempDir()}, jellyfin.DefaultLayout, 1)
+	m.plan.Handle(engine.Found{Gen: 1, Row: engine.Row{Rel: "a.mkv", Choice: -1, Warnings: []engine.Warning{{Rel: "a.txt"}, {Rel: "b.txt"}}}})
+	m.plan.Handle(engine.Identified{Gen: 1, Rel: "a.mkv", Result: ident.Result{Reason: "no match"}})
+	m.plan.Handle(engine.Others{Gen: 1, Rels: []string{"a.nfo", "b.jpg", "c.sfv"}})
+	m.plan.Handle(engine.Done{Gen: 1})
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 12})
+
+	lines := strings.Split(ansi.Strip(m.render()), "\n")
+	if len(lines) != 12 {
+		t.Fatalf("view has %d lines, want 12:\n%s", len(lines), strings.Join(lines, "\n"))
+	}
+	for _, want := range []string{
+		" mode: COPY · recursive: off · chmod D0750,F0640 · chown 1000:1000",
+		" 0/1 matched, 1 unmatched, 2 warnings · ready: 0 (0 B) · 3 other files",
+	} {
+		if !slices.Contains(lines, want) {
+			t.Fatalf("view lacks the line %q:\n%s", want, strings.Join(lines, "\n"))
+		}
+	}
 }
 
 func TestDetailCandidates(t *testing.T) {
