@@ -41,6 +41,9 @@ type Feature struct {
 	ParentTMDBID int
 	Season       int
 	Episode      int
+	// Subtitles is the number of subtitles in the response that link the
+	// hash to the feature.
+	Subtitles int
 }
 
 // Client is an OpenSubtitles client.
@@ -78,7 +81,9 @@ type searchResponse struct {
 }
 
 // SearchHash returns the distinct features whose subtitles OpenSubtitles
-// associates with hash h.
+// associates with hash h, in the order of the response. The subtitle count
+// of each feature covers the first page of the response, which is the only
+// page that SearchHash requests.
 func (c *Client) SearchHash(ctx context.Context, h oshash.Hash) ([]Feature, error) {
 	// OpenSubtitles redirects unless the parameters are sorted and lower
 	// case; url.Values.Encode sorts them.
@@ -123,7 +128,7 @@ func parse(body []byte) ([]Feature, error) {
 	}
 
 	var out []Feature
-	seen := make(map[Feature]bool)
+	index := make(map[Feature]int) // a feature without its count → its index in out
 	for _, d := range sr.Data {
 		if !d.Attributes.MoviehashMatch {
 			continue
@@ -146,10 +151,13 @@ func parse(body []byte) ([]Feature, error) {
 			Season:       int(fd.SeasonNumber),
 			Episode:      int(fd.EpisodeNumber),
 		}
-		if !seen[f] {
-			seen[f] = true
-			out = append(out, f)
+		if i, ok := index[f]; ok {
+			out[i].Subtitles++
+			continue
 		}
+		index[f] = len(out)
+		f.Subtitles = 1
+		out = append(out, f)
 	}
 	return out, nil
 }

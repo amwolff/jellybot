@@ -59,8 +59,8 @@ func TestSearchHash(t *testing.T) {
 	}
 	want := []Feature{
 		{ID: 805, Type: TypeEpisode, Title: "Come In, Stranger", Year: 2004, IMDbID: 558705, TMDBID: 38366,
-			ParentTitle: "Desperate Housewives", ParentIMDbID: 410975, ParentTMDBID: 693, Season: 1, Episode: 5},
-		{ID: 10, Type: TypeMovie, Title: "The Matrix", Year: 1999, IMDbID: 133093, TMDBID: 603},
+			ParentTitle: "Desperate Housewives", ParentIMDbID: 410975, ParentTMDBID: 693, Season: 1, Episode: 5, Subtitles: 2},
+		{ID: 10, Type: TypeMovie, Title: "The Matrix", Year: 1999, IMDbID: 133093, TMDBID: 603, Subtitles: 1},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("SearchHash =\n%+v\nwant\n%+v", got, want)

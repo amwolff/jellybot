@@ -57,6 +57,11 @@ type Episode struct {
 	AirDate       string `json:"air_date"`
 }
 
+// ExternalIDs are the IDs of a TMDB record in other databases.
+type ExternalIDs struct {
+	IMDbID string `json:"imdb_id"`
+}
+
 // FindResult is the result of a lookup by external ID.
 type FindResult struct {
 	Movies   []Movie   `json:"movie_results"`
@@ -142,6 +147,14 @@ func (c *Client) Series(ctx context.Context, id int) (Series, bool, error) {
 	var s Series
 	ok, err := c.get(ctx, "tv:"+strconv.Itoa(id), "/tv/"+strconv.Itoa(id), nil, nil, &s)
 	return s, ok, err
+}
+
+// SeriesExternalIDs returns the external IDs of the TV series with id. The
+// series record itself does not include them.
+func (c *Client) SeriesExternalIDs(ctx context.Context, id int) (ExternalIDs, bool, error) {
+	var e ExternalIDs
+	ok, err := c.get(ctx, "tv:"+strconv.Itoa(id)+":external_ids", "/tv/"+strconv.Itoa(id)+"/external_ids", nil, nil, &e)
+	return e, ok, err
 }
 
 // Episode returns an episode of the TV series with seriesID.

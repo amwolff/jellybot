@@ -86,6 +86,10 @@ type Identifier struct {
 	MusicBrainz   *musicbrainz.Client
 	// A zero MinAcoustIDScore means DefaultMinAcoustIDScore.
 	MinAcoustIDScore float64
+	// CrossCheckIMDb drops the candidates of an ambiguous OpenSubtitles
+	// result whose TMDB record has another IMDb ID than OpenSubtitles
+	// gives.
+	CrossCheckIMDb bool
 	// FPCalc is the path of the fpcalc binary, or empty.
 	FPCalc string
 	Log    *slog.Logger
@@ -272,7 +276,7 @@ func (x *Identifier) viaOpenSubtitles(ctx context.Context, st store.StatEntry, r
 	}
 
 	var cands []Identity
-	seen := make(map[string]bool)
+	index := make(map[videoKey]int)
 	for _, ft := range features {
 		var id Identity
 		switch ft.Type {
@@ -290,13 +294,15 @@ func (x *Identifier) viaOpenSubtitles(ctx context.Context, st store.StatEntry, r
 		if id.TMDBID == 0 && id.IMDbID == "" {
 			continue
 		}
-		k := fmt.Sprintf("%s|%d|%s|%d|%d", id.Kind, id.TMDBID, id.IMDbID, id.Season, id.Episode)
-		if seen[k] {
+		k := keyOf(id)
+		k.imdbID = id.IMDbID
+		if i, ok := index[k]; ok {
+			cands[i].Links += ft.Subtitles
 			continue
 		}
-		seen[k] = true
+		index[k] = len(cands)
 		id.Source = SourceOpenSubtitles
-		id.Detail = fmt.Sprintf("OpenSubtitles hash %s", h)
+		id.Links = ft.Subtitles
 		cands = append(cands, id)
 	}
 
@@ -307,30 +313,137 @@ func (x *Identifier) viaOpenSubtitles(ctx context.Context, st store.StatEntry, r
 
 	progress(StageTMDB)
 	var resolved []Identity
+	var given []string // the IMDb ID that OpenSubtitles gives for each resolved identity
 	var reasons []string
 	for _, c := range cands {
-		id, reason, err := x.resolveVideo(ctx, c)
-		if err != nil {
-			return Result{}, false, err
+		imdbID := c.IMDbID
+		id, reason, rerr := x.resolveVideo(ctx, c)
+		if rerr != nil {
+			return Result{}, false, rerr
 		}
 		if reason != "" {
 			reasons = append(reasons, reason)
 			continue
 		}
 		resolved = append(resolved, id)
+		given = append(given, imdbID)
 	}
-
-	switch len(resolved) {
-	case 0:
+	if len(resolved) == 0 {
 		res.Reason = strings.Join(reasons, "; ")
 		return res, false, nil
-	case 1:
+	}
+
+	var dropped int
+	if x.CrossCheckIMDb && len(resolved) > 1 {
+		if resolved, dropped, err = x.crossCheckIMDb(ctx, resolved, given); err != nil {
+			return Result{}, false, err
+		}
+	}
+	resolved = mergeVideos(resolved)
+	slices.SortStableFunc(resolved, func(a, b Identity) int { return cmp.Compare(b.Links, a.Links) })
+
+	// resolveVideo wrote only the TMDB part of the detail.
+	for i := range resolved {
+		note := count(resolved[i].Links, "subtitle")
+		if dropped > 0 {
+			note += fmt.Sprintf("; the IMDb check dropped %s", count(dropped, "candidate"))
+		}
+		resolved[i].Detail = fmt.Sprintf("OpenSubtitles hash %s (%s)%s", h, note, resolved[i].Detail)
+	}
+
+	if len(resolved) == 1 {
 		res.Identity = &resolved[0]
 		return res, true, x.Store.PutIdent(res.Key, record(resolved[0], SourceOpenSubtitles))
-	default:
-		res.Candidates = resolved
-		return res, true, nil
 	}
+	res.Candidates = resolved
+	return res, true, nil
+}
+
+// videoKey tells movies and episodes apart.
+type videoKey struct {
+	kind            Kind
+	tmdbID          int
+	imdbID          string
+	season, episode int
+}
+
+func keyOf(id Identity) videoKey {
+	return videoKey{kind: id.Kind, tmdbID: id.TMDBID, season: id.Season, episode: id.Episode}
+}
+
+// mergeVideos combines the resolved candidates that are the same movie or
+// episode (OpenSubtitles can list one title under two features, for example
+// one without the TMDB ID) and adds up their links.
+func mergeVideos(cands []Identity) []Identity {
+	var out []Identity
+	index := make(map[videoKey]int)
+	for _, c := range cands {
+		if i, ok := index[keyOf(c)]; ok {
+			out[i].Links += c.Links
+			continue
+		}
+		index[keyOf(c)] = len(out)
+		out = append(out, c)
+	}
+	return out
+}
+
+// crossCheckIMDb drops each resolved candidate cands[i] whose TMDB record
+// has another IMDb ID than given[i], the one that OpenSubtitles gives. A
+// missing ID on either side is no mismatch. If each candidate is a
+// mismatch, the check cannot tell them apart, and it keeps them all. It
+// returns the candidates that it keeps and the number that it dropped.
+func (x *Identifier) crossCheckIMDb(ctx context.Context, cands []Identity, given []string) ([]Identity, int, error) {
+	var kept []Identity
+	for i, c := range cands {
+		if given[i] == "" {
+			kept = append(kept, c)
+			continue
+		}
+		var tmdbIMDb string
+		switch c.Kind {
+		case KindMovie:
+			// resolveVideo took the IMDb ID of the TMDB movie, if it
+			// has one.
+			tmdbIMDb = c.IMDbID
+		case KindEpisode:
+			ids, _, err := x.TMDB.SeriesExternalIDs(ctx, c.TMDBID)
+			if err != nil {
+				return nil, 0, err
+			}
+			tmdbIMDb = ids.IMDbID
+		}
+		if tmdbIMDb != "" && !sameIMDb(tmdbIMDb, given[i]) {
+			x.log().DebugContext(ctx, "IMDb check dropped a candidate",
+				"kind", c.Kind, "tmdb", c.TMDBID, "opensubtitles", given[i], "tmdbIMDb", tmdbIMDb)
+			continue
+		}
+		kept = append(kept, c)
+	}
+	if len(kept) == 0 {
+		x.log().DebugContext(ctx, "IMDb check: each candidate is a mismatch; keeping them all", "candidates", len(cands))
+		return cands, 0, nil
+	}
+	return kept, len(cands) - len(kept), nil
+}
+
+// sameIMDb compares two IMDb IDs by number, so that "tt0133093" and
+// "tt133093" are the same.
+func sameIMDb(a, b string) bool {
+	na, erra := strconv.Atoi(strings.TrimPrefix(strings.ToLower(a), "tt"))
+	nb, errb := strconv.Atoi(strings.TrimPrefix(strings.ToLower(b), "tt"))
+	if erra != nil || errb != nil {
+		return strings.EqualFold(a, b)
+	}
+	return na == nb
+}
+
+// count formats "1 subtitle" or "2 subtitles".
+func count(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
 }
 
 var episodeTag = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])S(\d{1,3})E(\d{1,4})(?:[^0-9]|$)`)

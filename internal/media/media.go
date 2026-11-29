@@ -8,9 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -38,9 +41,10 @@ func set(exts ...string) map[string]bool {
 }
 
 var (
-	videoExts   = set(".mkv", ".mp4", ".m4v", ".avi", ".mov", ".wmv", ".ts", ".m2ts", ".webm", ".mpg", ".mpeg", ".ogm")
-	audioExts   = set(".mp3", ".flac", ".m4a", ".aac", ".ogg", ".oga", ".opus", ".wav", ".wma", ".ape", ".wv", ".aiff", ".aif", ".dsf", ".mka")
-	sidecarExts = set(".srt", ".ass", ".ssa", ".vtt", ".sub", ".idx", ".sup", ".lrc", ".elrc")
+	videoExts    = set(".mkv", ".mp4", ".m4v", ".avi", ".mov", ".wmv", ".ts", ".m2ts", ".webm", ".mpg", ".mpeg", ".ogm")
+	audioExts    = set(".mp3", ".flac", ".m4a", ".aac", ".ogg", ".oga", ".opus", ".wav", ".wma", ".ape", ".wv", ".aiff", ".aif", ".dsf", ".mka")
+	subtitleExts = set(".srt", ".ass", ".ssa", ".vtt", ".sub", ".idx", ".sup")
+	lyricExts    = set(".lrc", ".elrc")
 )
 
 // Classify returns the kind of the file with name.
@@ -51,10 +55,16 @@ func Classify(name string) Kind {
 		return Video
 	case audioExts[ext]:
 		return Audio
-	case sidecarExts[ext]:
+	case subtitleExts[ext], lyricExts[ext]:
 		return Sidecar
 	}
 	return Other
+}
+
+// IsSubtitle reports whether name is a subtitle file that Jellyfin reads
+// (a sidecar that is not lyrics).
+func IsSubtitle(name string) bool {
+	return subtitleExts[strings.ToLower(filepath.Ext(name))]
 }
 
 // SidecarSuffix reports whether name is a sidecar of the main file
@@ -65,11 +75,76 @@ func SidecarSuffix(mainName, name string) (string, bool) {
 	if Classify(name) != Sidecar {
 		return "", false
 	}
+	return MatchSuffix(mainName, name)
+}
+
+// MatchSuffix reports whether name starts with the base name of mainName
+// and a dot, whatever the kind of the file, and returns the part after the
+// base name. The match of the base name ignores case.
+func MatchSuffix(mainName, name string) (string, bool) {
 	base := strings.TrimSuffix(mainName, filepath.Ext(mainName))
 	if len(name) <= len(base) || !strings.EqualFold(name[:len(base)], base) || name[len(base)] != '.' {
 		return "", false
 	}
 	return name[len(base):], true
+}
+
+// sniffSize is how much of a file the content checks read.
+const sniffSize = 8 << 10
+
+func head(path string, n int) ([]byte, error) {
+	f, err := os.Open(path) //nolint:gosec // jellybot reads the files that it scans
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	b, err := io.ReadAll(io.LimitReader(f, int64(n)))
+	if err != nil {
+		return nil, fmt.Errorf("media: %w", err)
+	}
+	return b, nil
+}
+
+// textSubtitleFormats are the subtitle formats that releases ship as .txt
+// files, each with the shape of its timing lines.
+var textSubtitleFormats = []struct {
+	name string
+	line *regexp.Regexp
+}{
+	{"SubRip", regexp.MustCompile(`(?m)^\d{1,2}:\d{2}:\d{2}[,.]\d{1,3} *--> *\d{1,2}:\d{2}:\d{2}`)},
+	{"MicroDVD", regexp.MustCompile(`(?m)^\{\d+\}\{\d*\}`)},
+	{"MPL2", regexp.MustCompile(`(?m)^\[\d+\]\[\d*\]`)},
+	{"SubViewer", regexp.MustCompile(`(?m)^\d{2}:\d{2}:\d{2}\.\d{2},\d{2}:\d{2}:\d{2}\.\d{2}\s*$`)},
+	{"TMPlayer", regexp.MustCompile(`(?m)^\d{1,2}:\d{2}:\d{2}[:=]`)},
+}
+
+// TextSubtitleFormat returns the name of the subtitle format of the text
+// file at path (for example "MicroDVD"), or "" if the start of the file
+// does not look like subtitles. Two timing lines are necessary, so that a
+// note with one time in it is not subtitles.
+func TextSubtitleFormat(path string) (string, error) {
+	b, err := head(path, sniffSize)
+	if err != nil {
+		return "", err
+	}
+	b = bytes.TrimPrefix(b, []byte("\xef\xbb\xbf"))
+	for _, f := range textSubtitleFormats {
+		if len(f.line.FindAllIndex(b, 2)) == 2 {
+			return f.name, nil
+		}
+	}
+	return "", nil
+}
+
+// IsVobSub reports whether the file at path is VobSub data: an MPEG
+// program stream, which starts with a pack header. A MicroDVD .sub file is
+// text instead.
+func IsVobSub(path string) (bool, error) {
+	b, err := head(path, 4)
+	if err != nil {
+		return false, err
+	}
+	return bytes.Equal(b, []byte{0x00, 0x00, 0x01, 0xba}), nil
 }
 
 // Tags are the embedded tags of an audio file that jellybot uses.

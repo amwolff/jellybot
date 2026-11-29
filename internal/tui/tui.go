@@ -20,6 +20,7 @@ import (
 
 	"github.com/amwolff/jellybot/internal/engine"
 	"github.com/amwolff/jellybot/internal/fsop"
+	"github.com/amwolff/jellybot/internal/ident"
 	"github.com/amwolff/jellybot/internal/jellyfin"
 	"github.com/amwolff/jellybot/internal/store"
 )
@@ -401,14 +402,19 @@ func (m *Model) bodyHeight() int {
 	return max(h, 1)
 }
 
-// lines returns the display lines of the rows: each row, then its
-// sidecars. It returns the index of the first line of each row.
+// rowLines is the number of display lines of r: the row, its sidecars,
+// and its warnings.
+func rowLines(r *engine.Row) int {
+	return 1 + len(r.Sidecars) + len(r.Warnings)
+}
+
+// lineStarts returns the index of the first display line of each row.
 func (m *Model) lineStarts() []int {
 	starts := make([]int, len(m.plan.Rows))
 	n := 0
 	for i, r := range m.plan.Rows {
 		starts[i] = n
-		n += 1 + len(r.Sidecars)
+		n += rowLines(r)
 	}
 	return starts
 }
@@ -420,7 +426,7 @@ func (m *Model) clampScroll() {
 	}
 	starts := m.lineStarts()
 	first := starts[m.cursor]
-	last := first + len(m.plan.Rows[m.cursor].Sidecars)
+	last := first + rowLines(m.plan.Rows[m.cursor]) - 1
 	h := m.bodyHeight()
 	if first < m.offset {
 		m.offset = first
@@ -478,8 +484,8 @@ func (m *Model) render() string {
 		if lineNo >= m.offset+m.bodyHeight() {
 			break
 		}
-		if lineNo+1+len(r.Sidecars) <= m.offset {
-			lineNo += 1 + len(r.Sidecars)
+		if lineNo+rowLines(r) <= m.offset {
+			lineNo += rowLines(r)
 			continue
 		}
 		left, right := m.rowText(r, lw, rw)
@@ -490,14 +496,9 @@ func (m *Model) render() string {
 			body = append(body, pad(left, lw)+sep+pad(right, rw))
 		}
 		lineNo++
-		for _, sc := range r.Sidecars {
+		for _, l := range subLines(r, lw, rw, sep) {
 			if lineNo >= m.offset && lineNo < m.offset+m.bodyHeight() {
-				l := "  ↳ " + truncateMiddle(filepath.Base(sc.Rel), lw-4)
-				rt := ""
-				if r.Dest != "" {
-					rt = "  ↳ " + truncateMiddle(filepath.Base(jellyfin.SidecarPath(r.Dest, sc.Suffix)), rw-4)
-				}
-				body = append(body, styleFaint.Render(pad(l, lw))+sep+styleFaint.Render(pad(rt, rw)))
+				body = append(body, l)
 			}
 			lineNo++
 		}
@@ -531,14 +532,53 @@ func (m *Model) render() string {
 		if m.mode == fsop.Move {
 			verb = "Move"
 		}
-		b.WriteString(styleWarn.Render(fmt.Sprintf("%s %d files (%s) to %s? y/n", verb, c.Ready,
-			engine.HumanBytes(c.ReadyBytes), m.plan.Opts.Dest)))
+		prompt := fmt.Sprintf("%s %d files (%s) to %s?", verb, c.Ready, engine.HumanBytes(c.ReadyBytes), m.plan.Opts.Dest)
+		switch {
+		case c.ReadyWarnings == 1:
+			prompt += " 1 file with ⚠ stays in the source."
+		case c.ReadyWarnings > 1:
+			prompt += fmt.Sprintf(" %d files with ⚠ stay in the source.", c.ReadyWarnings)
+		}
+		b.WriteString(styleWarn.Render(prompt + " y/n"))
 	case m.message != "":
 		b.WriteString(styleWarn.Render(truncate(m.message, w)))
 	default:
 		b.WriteString(m.help.ShortHelpView(m.keys.short()))
 	}
 	return b.String()
+}
+
+// subLines renders the sidecars and the warnings of r, one line each.
+func subLines(r *engine.Row, lw, rw int, sep string) []string {
+	// The paths are relative to the directory of the main file, so that
+	// Subs/English.srt shows where it is.
+	near := func(rel string) string {
+		p, err := filepath.Rel(filepath.Dir(r.Rel), rel)
+		if err != nil {
+			return filepath.Base(rel)
+		}
+		return p
+	}
+
+	var out []string
+	for _, sc := range r.Sidecars {
+		l := "  ↳ " + truncateMiddle(near(sc.Rel), lw-4)
+		rt := ""
+		if r.Dest != "" {
+			rt = "  ↳ " + truncateMiddle(filepath.Base(jellyfin.SidecarPath(r.Dest, sc.Suffix)), rw-4)
+		}
+		out = append(out, styleFaint.Render(pad(l, lw))+sep+styleFaint.Render(pad(rt, rw)))
+	}
+	style := styleWarn
+	if r.Skip {
+		style = styleSkipped
+	}
+	for _, w := range r.Warnings {
+		l := "  ⚠ " + truncateMiddle(near(w.Rel), lw-4)
+		rt := "  " + truncateMiddle(w.Text, rw-2)
+		out = append(out, style.Render(pad(l, lw))+sep+style.Render(pad(rt, rw)))
+	}
+	return out
 }
 
 func (m *Model) rowText(r *engine.Row, lw, rw int) (string, string) {
@@ -590,7 +630,17 @@ func (m *Model) detail() string {
 	case r.State == engine.StateAmbiguous:
 		var names []string
 		for _, c := range r.Result.Candidates {
-			names = append(names, fmt.Sprintf("%s (%d)", c.Title, c.Year))
+			name := fmt.Sprintf("%s (%d)", c.Title, c.Year)
+			if c.Kind == ident.KindEpisode {
+				name += fmt.Sprintf(" S%02dE%02d", c.Season, c.Episode)
+			}
+			switch {
+			case c.Links == 1:
+				name += " [1 subtitle]"
+			case c.Links > 1:
+				name += fmt.Sprintf(" [%d subtitles]", c.Links)
+			}
+			names = append(names, name)
 		}
 		return src + "  candidates: " + strings.Join(names, ", ") + " (press c)"
 	case r.State == engine.StateUnmatched:
@@ -626,6 +676,12 @@ func (m *Model) status() string {
 	}
 	if c.Conflicts > 0 {
 		counts += fmt.Sprintf(", %d conflicts", c.Conflicts)
+	}
+	switch {
+	case c.Warnings == 1:
+		counts += ", 1 warning"
+	case c.Warnings > 1:
+		counts += fmt.Sprintf(", %d warnings", c.Warnings)
 	}
 	parts = append(parts, counts, fmt.Sprintf("ready: %d (%s)", c.Ready, engine.HumanBytes(c.ReadyBytes)))
 	return " " + strings.Join(parts, " · ")

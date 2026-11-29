@@ -240,3 +240,71 @@ func TestTruncateMiddle(t *testing.T) {
 		}
 	}
 }
+
+func TestModelSubtitles(t *testing.T) {
+	src, dst := t.TempDir(), t.TempDir()
+	for rel, data := range map[string]string{
+		"clip.mkv":           "not really a video",
+		"Subs/2_English.srt": "1\n00:00:01,000 --> 00:00:02,000\nHello\n",
+		"clip.txt":           "{0}{25}Hello\n{26}{50}World\n",
+	} {
+		path := filepath.Join(src, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	s := providertest.Store(t)
+	m := New(context.Background(), Config{
+		Scanner: &engine.Scanner{Identifier: &ident.Identifier{Store: s}},
+		Store:   s,
+		Opts:    engine.Options{Source: src, Dest: dst, Jobs: 1},
+		Layout:  jellyfin.DefaultLayout,
+		Mode:    fsop.Copy,
+	})
+	h := &harness{t: t, m: m, ch: make(chan tea.Msg, 1024)}
+	m.SetSender(func(msg tea.Msg) { h.ch <- msg })
+	m.Init()
+	m.Update(tea.WindowSizeMsg{Width: 220, Height: 20})
+	h.pump(func() bool { return m.plan.Done && m.plan.Counts().Busy == 0 })
+
+	// Without a TMDB key the video is unmatched; u sends it to
+	// Unidentified, which gives its sidecars a destination.
+	h.press("u")
+	v := h.view()
+	for _, want := range []string{
+		"↳ " + filepath.FromSlash("Subs/2_English.srt"),
+		"↳ clip.2.English.srt",
+		"⚠ clip.txt",
+		"MicroDVD subtitles in a .txt file: convert it to .srt",
+		", 1 warning ·",
+	} {
+		if !strings.Contains(v, want) {
+			t.Fatalf("view lacks %q:\n%s", want, v)
+		}
+	}
+
+	h.press("a")
+	if v = h.view(); !strings.Contains(v, "Copy 1 files") || !strings.Contains(v, "1 file with ⚠ stays in the source. y/n") {
+		t.Fatalf("confirmation:\n%s", v)
+	}
+	h.press("n")
+}
+
+func TestDetailCandidates(t *testing.T) {
+	m := New(context.Background(), Config{Layout: jellyfin.DefaultLayout})
+	m.plan = engine.NewPlan(engine.Options{Source: t.TempDir(), Dest: t.TempDir()}, jellyfin.DefaultLayout, 1)
+	m.plan.Handle(engine.Found{Gen: 1, Row: engine.Row{Rel: "x.mkv", Choice: -1}})
+	m.plan.Handle(engine.Identified{Gen: 1, Rel: "x.mkv", Result: ident.Result{Candidates: []ident.Identity{
+		{Kind: ident.KindMovie, Title: "The Matrix", Year: 1999, TMDBID: 603, Links: 12},
+		{Kind: ident.KindEpisode, Title: "Breaking Bad", Year: 2008, TMDBID: 1396, Season: 1, Episode: 2, Links: 1},
+	}}})
+
+	want := "x.mkv  candidates: The Matrix (1999) [12 subtitles], Breaking Bad (2008) S01E02 [1 subtitle] (press c)"
+	if got := m.detail(); got != want {
+		t.Fatalf("detail = %q, want %q", got, want)
+	}
+}

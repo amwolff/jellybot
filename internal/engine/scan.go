@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -136,9 +137,18 @@ func (s *Scanner) identify(ctx context.Context, gen int, opts Options, r Row, em
 
 // Walk lists the media files of opts.Source, with their sidecars, sorted by
 // path. It ignores hidden files and directories, and the destination if it
-// is inside the source.
+// is inside the source. Sidecars are next to their main file, or in a
+// subtitle directory (see subtitleDirs) next to it.
 func Walk(opts Options) ([]Row, error) {
-	byDir := make(map[string][]fs.DirEntry)
+	dirs := make(map[string]*dirEntries)
+	get := func(dir string) *dirEntries {
+		d := dirs[dir]
+		if d == nil {
+			d = &dirEntries{}
+			dirs[dir] = d
+		}
+		return d
+	}
 
 	if opts.Recursive {
 		err := filepath.WalkDir(opts.Source, func(path string, d fs.DirEntry, err error) error {
@@ -150,13 +160,22 @@ func Walk(opts Options) ([]Row, error) {
 				return err
 			}
 			if d.IsDir() {
-				if path != opts.Source && (hidden(d.Name()) || path == opts.Dest) {
+				if path == opts.Source {
+					return nil
+				}
+				if hidden(d.Name()) || path == opts.Dest {
 					return fs.SkipDir
+				}
+				// The walk still enters it: it can hold videos of
+				// its own, and then it is not a subtitle directory.
+				if isSubtitleDir(d.Name()) {
+					parent := get(filepath.Dir(path))
+					parent.subtitleDirs = append(parent.subtitleDirs, d.Name())
 				}
 				return nil
 			}
-			dir := filepath.Dir(path)
-			byDir[dir] = append(byDir[dir], d)
+			dir := get(filepath.Dir(path))
+			dir.files = append(dir.files, d)
 			return nil
 		})
 		if err != nil {
@@ -167,84 +186,238 @@ func Walk(opts Options) ([]Row, error) {
 		if err != nil {
 			return nil, err
 		}
+		root := get(opts.Source)
 		for _, e := range entries {
-			if !e.IsDir() {
-				byDir[opts.Source] = append(byDir[opts.Source], e)
+			switch {
+			case !e.IsDir():
+				root.files = append(root.files, e)
+			case isSubtitleDir(e.Name()) && filepath.Join(opts.Source, e.Name()) != opts.Dest:
+				root.subtitleDirs = append(root.subtitleDirs, e.Name())
 			}
 		}
 	}
 
 	var rows []Row
-	for dir, entries := range byDir {
-		var mains, sidecars []fs.DirEntry
-		for _, e := range entries {
-			if hidden(e.Name()) || !e.Type().IsRegular() {
+	for dir, d := range dirs {
+		rows = append(rows, dirRows(opts, dir, d)...)
+	}
+	slices.SortFunc(rows, func(a, b Row) int { return cmp.Compare(a.Rel, b.Rel) })
+	return rows, nil
+}
+
+// subtitleDirs are the names, in lower case, of the directories that hold
+// subtitles for the videos in their parent directory.
+var subtitleDirs = map[string]bool{"sub": true, "subs": true, "subtitle": true, "subtitles": true}
+
+func isSubtitleDir(name string) bool {
+	return subtitleDirs[strings.ToLower(name)]
+}
+
+// dirEntries are the files of one directory and the names of its subtitle
+// directories.
+type dirEntries struct {
+	files        []fs.DirEntry
+	subtitleDirs []string
+}
+
+// dirRows returns the rows of the media files in dir, with their sidecars
+// and warnings.
+func dirRows(opts Options, dir string, d *dirEntries) []Row {
+	rel := func(path string) string {
+		r, err := filepath.Rel(opts.Source, path)
+		if err != nil {
+			return path
+		}
+		return r
+	}
+
+	var mains []*Row
+	var names []string // the file name of each main file
+	var videos []int   // the indexes of the videos in mains
+	var others []fs.DirEntry
+	for _, e := range d.files {
+		if hidden(e.Name()) || !e.Type().IsRegular() {
+			continue
+		}
+		kind := media.Classify(e.Name())
+		if kind != media.Video && kind != media.Audio {
+			others = append(others, e)
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		if kind == media.Video {
+			videos = append(videos, len(mains))
+		}
+		mains = append(mains, &Row{
+			Rel:     rel(filepath.Join(dir, e.Name())),
+			Size:    info.Size(),
+			ModTime: info.ModTime(),
+			Kind:    kind,
+			Choice:  -1,
+		})
+		names = append(names, e.Name())
+	}
+	if len(mains) == 0 {
+		return nil
+	}
+
+	// match returns the index of the main file whose base name name matches
+	// for the most characters, and the suffix, or -1.
+	match := func(name string, onlyVideos bool) (int, string) {
+		best, bestSuffix := -1, ""
+		for i, main := range names {
+			if onlyVideos && mains[i].Kind != media.Video {
 				continue
 			}
-			switch media.Classify(e.Name()) {
-			case media.Video, media.Audio:
-				mains = append(mains, e)
-			case media.Sidecar:
-				sidecars = append(sidecars, e)
+			suffix, ok := media.MatchSuffix(main, name)
+			if ok && (best < 0 || len(suffix) < len(bestSuffix)) {
+				best, bestSuffix = i, suffix
 			}
 		}
+		return best, bestSuffix
+	}
 
-		rel := func(name string) string {
-			r, err := filepath.Rel(opts.Source, filepath.Join(dir, name))
-			if err != nil {
-				return name
+	// add gives the file at path to mains[i] as a sidecar with suffix, or
+	// as a warning if it holds subtitles in a .txt file.
+	add := func(i int, path, suffix string, e fs.DirEntry) {
+		r := mains[i]
+		if isText(e.Name()) {
+			format, err := media.TextSubtitleFormat(path)
+			if err == nil && format != "" {
+				r.Warnings = append(r.Warnings, Warning{Rel: rel(path), Text: textSubtitleWarning(format)})
 			}
-			return r
+			return
 		}
-
-		byName := make(map[string]*Row, len(mains))
-		order := make([]string, 0, len(mains))
-		for _, e := range mains {
-			info, err := e.Info()
-			if err != nil {
-				continue
-			}
-			byName[e.Name()] = &Row{
-				Rel:     rel(e.Name()),
-				Size:    info.Size(),
-				ModTime: info.ModTime(),
-				Kind:    media.Classify(e.Name()),
-				Choice:  -1,
-			}
-			order = append(order, e.Name())
+		info, err := e.Info()
+		if err != nil {
+			return
 		}
+		r.Sidecars = append(r.Sidecars, Sidecar{Rel: rel(path), Suffix: suffix, Size: info.Size()})
+	}
 
-		// A sidecar goes with the main file whose base name it matches
-		// for the most characters.
-		for _, sc := range sidecars {
-			var best string
-			var bestSuffix string
-			for _, name := range order {
-				suffix, ok := media.SidecarSuffix(name, sc.Name())
-				if ok && (best == "" || len(suffix) < len(bestSuffix)) {
-					best, bestSuffix = name, suffix
-				}
+	// A sidecar goes with the main file whose base name it matches for the
+	// most characters. Subtitles in a .txt file can only go with a video:
+	// for audio, Jellyfin reads .txt files as lyrics.
+	for _, e := range others {
+		switch name := e.Name(); {
+		case media.Classify(name) == media.Sidecar:
+			if i, suffix := match(name, false); i >= 0 {
+				add(i, filepath.Join(dir, name), suffix, e)
 			}
-			if best == "" {
-				continue
+		case isText(name):
+			if i, suffix := match(name, true); i >= 0 {
+				add(i, filepath.Join(dir, name), suffix, e)
 			}
-			info, err := sc.Info()
-			if err != nil {
-				continue
-			}
-			r := byName[best]
-			r.Sidecars = append(r.Sidecars, Sidecar{Rel: rel(sc.Name()), Suffix: bestSuffix, Size: info.Size()})
-		}
-
-		for _, name := range order {
-			r := byName[name]
-			slices.SortFunc(r.Sidecars, func(a, b Sidecar) int { return cmp.Compare(a.Rel, b.Rel) })
-			rows = append(rows, *r)
 		}
 	}
 
-	slices.SortFunc(rows, func(a, b Row) int { return cmp.Compare(a.Rel, b.Rel) })
-	return rows, nil
+	// A subtitle file in a subtitle directory goes with the video whose base
+	// name it matches. If it matches none and there is one video, it goes
+	// with that video.
+	for _, sub := range d.subtitleDirs {
+		if len(videos) == 0 {
+			break
+		}
+		subDir := filepath.Join(dir, sub)
+		entries, err := os.ReadDir(subDir)
+		if err != nil || slices.ContainsFunc(entries, isMedia) {
+			continue
+		}
+		for _, e := range entries {
+			name := e.Name()
+			if hidden(name) || !e.Type().IsRegular() || !media.IsSubtitle(name) && !isText(name) {
+				continue
+			}
+			i, suffix := match(name, true)
+			if i < 0 && len(videos) == 1 {
+				i, suffix = videos[0], looseSuffix(name)
+			}
+			if i >= 0 {
+				add(i, filepath.Join(subDir, name), suffix, e)
+			}
+		}
+	}
+
+	rows := make([]Row, 0, len(mains))
+	for _, r := range mains {
+		checkVobSub(opts.Source, r)
+		slices.SortFunc(r.Sidecars, func(a, b Sidecar) int { return cmp.Compare(a.Rel, b.Rel) })
+		slices.SortFunc(r.Warnings, func(a, b Warning) int { return cmp.Compare(a.Rel, b.Rel) })
+		rows = append(rows, *r)
+	}
+	return rows
+}
+
+func isMedia(e fs.DirEntry) bool {
+	k := media.Classify(e.Name())
+	return !e.IsDir() && (k == media.Video || k == media.Audio)
+}
+
+func isText(name string) bool {
+	return strings.EqualFold(filepath.Ext(name), ".txt")
+}
+
+func textSubtitleWarning(format string) string {
+	if format == "SubRip" {
+		return "SubRip subtitles in a .txt file: rename it to .srt (Jellyfin does not read .txt subtitles)"
+	}
+	return format + " subtitles in a .txt file: convert it to .srt (Jellyfin does not read .txt subtitles)"
+}
+
+// numberedName matches the names of the subtitle files in the Subs
+// directories of RARBG releases, for example "2_English".
+var numberedName = regexp.MustCompile(`^(\d+)_(.+)$`)
+
+// looseSuffix returns the sidecar suffix of a subtitle file whose name does
+// not start with the base name of its video: the whole name, for example
+// ".English.srt" for "English.srt". Jellyfin finds the language in the
+// parts between the dots, so "2_English.srt" gets ".2.English.srt".
+func looseSuffix(name string) string {
+	ext := filepath.Ext(name)
+	stem := strings.TrimSuffix(name, ext)
+	if m := numberedName.FindStringSubmatch(stem); m != nil {
+		stem = m[1] + "." + m[2]
+	}
+	return "." + stem + ext
+}
+
+// checkVobSub moves the incomplete VobSub subtitles of r to its warnings.
+// Jellyfin reads the .idx file, and the .idx file needs the .sub file with
+// the same name. A .sub file without a .idx file is fine if it is MicroDVD
+// text.
+func checkVobSub(source string, r *Row) {
+	// The sidecars that have the same suffix apart from the extension
+	// get the same name.
+	has := make(map[string]bool)
+	key := func(suffix, ext string) string {
+		return strings.TrimSuffix(suffix, filepath.Ext(suffix)) + ext
+	}
+	for _, sc := range r.Sidecars {
+		has[key(sc.Suffix, strings.ToLower(filepath.Ext(sc.Suffix)))] = true
+	}
+
+	kept := r.Sidecars[:0]
+	for _, sc := range r.Sidecars {
+		switch strings.ToLower(filepath.Ext(sc.Suffix)) {
+		case ".idx":
+			if !has[key(sc.Suffix, ".sub")] {
+				r.Warnings = append(r.Warnings, Warning{Rel: sc.Rel, Text: "VobSub index without its .sub file; jellybot moves the two only together"})
+				continue
+			}
+		case ".sub":
+			if !has[key(sc.Suffix, ".idx")] {
+				if vob, err := media.IsVobSub(filepath.Join(source, sc.Rel)); err == nil && vob {
+					r.Warnings = append(r.Warnings, Warning{Rel: sc.Rel, Text: "VobSub data without its .idx file; jellybot moves the two only together"})
+					continue
+				}
+			}
+		}
+		kept = append(kept, sc)
+	}
+	r.Sidecars = kept
 }
 
 func hidden(name string) bool {

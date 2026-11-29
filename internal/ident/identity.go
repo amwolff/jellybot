@@ -31,6 +31,9 @@ type Identity struct {
 	Source string
 	// Detail tells how jellybot found the identity, for display.
 	Detail string
+	// Links is the number of OpenSubtitles subtitles that link the file
+	// to the identity, or 0 for other sources.
+	Links int
 
 	// Movies and episodes. For an episode, TMDBID and IMDbID belong to
 	// the series, and Title and Year are the series name and first-air

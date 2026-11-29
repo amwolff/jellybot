@@ -57,6 +57,14 @@ type Sidecar struct {
 	Size   int64
 }
 
+// Warning is about a file that seems to belong with a row, but that the
+// apply step leaves in the source, for example subtitles in a .txt file.
+type Warning struct {
+	// Rel is relative to the source root.
+	Rel  string
+	Text string
+}
+
 // Row is one media file and its plan.
 type Row struct {
 	// Rel is relative to the source root.
@@ -65,6 +73,7 @@ type Row struct {
 	ModTime  time.Time
 	Kind     media.Kind
 	Sidecars []Sidecar
+	Warnings []Warning
 
 	State  State
 	Stage  string
@@ -158,6 +167,9 @@ type Counts struct {
 	Total, Busy, Matched, Ambiguous, Unmatched, Failed int
 	Ready, Conflicts                                   int
 	ReadyBytes                                         int64
+	// Warnings counts the warnings of the rows that are not skipped, and
+	// ReadyWarnings those of the rows that the apply step includes.
+	Warnings, ReadyWarnings int
 }
 
 // Plan holds the rows of a scan and computes their destinations.
@@ -272,6 +284,10 @@ func (p *Plan) Counts() Counts {
 			for _, sc := range r.Sidecars {
 				c.ReadyBytes += sc.Size
 			}
+			c.ReadyWarnings += len(r.Warnings)
+		}
+		if !r.Skip {
+			c.Warnings += len(r.Warnings)
 		}
 		if !r.Skip && r.Status == StatusConflict {
 			c.Conflicts++
@@ -315,7 +331,11 @@ func (p *Plan) Recompute() {
 			continue
 		}
 		for _, d := range r.destinations() {
-			if other := owners[d]; other != nil && other != r {
+			switch other := owners[d]; {
+			case other == r:
+				// For example, Movie.en.srt and Subs/Movie.en.srt.
+				r.Status, r.Note = StatusConflict, "two sidecars go to "+filepath.Base(d)
+			case other != nil:
 				other.Status, other.Note = StatusConflict, "same destination as "+r.Rel
 				r.Status, r.Note = StatusConflict, "same destination as "+other.Rel
 			}
@@ -486,10 +506,15 @@ func (p *Plan) WriteText(w io.Writer) error {
 				return err
 			}
 		}
+		for _, wr := range r.Warnings {
+			if _, err := fmt.Fprintf(w, "    ⚠ %s: %s\n", wr.Rel, wr.Text); err != nil {
+				return err
+			}
+		}
 	}
 	c := p.Counts()
-	_, err := fmt.Fprintf(w, "\n%d files: %d matched, %d ambiguous, %d unmatched, %d failed, %d conflicts; %d ready (%s)\n",
-		c.Total, c.Matched, c.Ambiguous, c.Unmatched, c.Failed, c.Conflicts, c.Ready, HumanBytes(c.ReadyBytes))
+	_, err := fmt.Fprintf(w, "\n%d files: %d matched, %d ambiguous, %d unmatched, %d failed, %d conflicts, %d warnings; %d ready (%s)\n",
+		c.Total, c.Matched, c.Ambiguous, c.Unmatched, c.Failed, c.Conflicts, c.Warnings, c.Ready, HumanBytes(c.ReadyBytes))
 	return err
 }
 

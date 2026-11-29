@@ -55,6 +55,66 @@ func TestSidecarSuffix(t *testing.T) {
 	}
 }
 
+func TestIsSubtitle(t *testing.T) {
+	for name, want := range map[string]bool{
+		"movie.en.srt": true, "movie.IDX": true, "movie.sub": true, "movie.sup": true,
+		"track.lrc": false, "movie.txt": false, "movie.mkv": false,
+	} {
+		if got := IsSubtitle(name); got != want {
+			t.Errorf("IsSubtitle(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
+
+func TestTextSubtitleFormat(t *testing.T) {
+	tests := []struct {
+		name, data, want string
+	}{
+		{"srt", "1\r\n00:00:01,000 --> 00:00:02,000\r\nHello\r\n\r\n2\r\n00:00:03,000 --> 00:00:04,000\r\nWorld\r\n", "SubRip"},
+		{"microdvd with BOM", "\xef\xbb\xbf{0}{25}Hello\n{26}{50}World|again\n", "MicroDVD"},
+		{"microdvd, open end", "{1}{}Hello\n{30}{}World\n", "MicroDVD"},
+		{"mpl2", "[0][25]Hello\n[26][50]World\n", "MPL2"},
+		{"tmplayer", "00:00:01:Hello\n00:00:03:World\n", "TMPlayer"},
+		{"tmplayer with =", "0:00:01=Hello\n0:00:03=World\n", "TMPlayer"},
+		{"subviewer", "[INFORMATION]\n00:00:01.00,00:00:02.00\nHello\n\n00:00:03.00,00:00:04.00\nWorld\n", "SubViewer"},
+		{"one time is a note", "Recorded at 20:15:00: a good night.\n", ""},
+		{"notes", "Ripped by someone.\nEnjoy!\n", ""},
+		{"empty", "", ""},
+	}
+	dir := t.TempDir()
+	for _, tt := range tests {
+		path := filepath.Join(dir, tt.name+".txt")
+		if err := os.WriteFile(path, []byte(tt.data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := TextSubtitleFormat(path)
+		if err != nil || got != tt.want {
+			t.Errorf("%s: TextSubtitleFormat = %q, %v; want %q", tt.name, got, err, tt.want)
+		}
+	}
+	if _, err := TextSubtitleFormat(filepath.Join(dir, "missing.txt")); err == nil {
+		t.Error("no error for a missing file")
+	}
+}
+
+func TestIsVobSub(t *testing.T) {
+	dir := t.TempDir()
+	for name, data := range map[string]string{
+		"vobsub.sub":   "\x00\x00\x01\xba\x44\x00\x04\x00",
+		"microdvd.sub": "{0}{25}Hello\n",
+		"short.sub":    "\x00\x00",
+	} {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := IsVobSub(path)
+		if want := name == "vobsub.sub"; err != nil || got != want {
+			t.Errorf("IsVobSub(%s) = %v, %v; want %v", name, got, err, want)
+		}
+	}
+}
+
 func TestNumberOf(t *testing.T) {
 	tests := []struct {
 		in       string

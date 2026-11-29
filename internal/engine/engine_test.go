@@ -29,6 +29,17 @@ func write(t *testing.T, root, rel string, size int) {
 	}
 }
 
+func writeData(t *testing.T, root, rel, data string) {
+	t.Helper()
+	path := filepath.Join(root, rel)
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func rels(rows []Row) []string {
 	var out []string
 	for _, r := range rows {
@@ -36,8 +47,140 @@ func rels(rows []Row) []string {
 		for _, sc := range r.Sidecars {
 			out = append(out, "  "+sc.Rel+" "+sc.Suffix)
 		}
+		for _, w := range r.Warnings {
+			out = append(out, "  ⚠ "+w.Rel+": "+w.Text)
+		}
 	}
 	return out
+}
+
+func TestWalkSubtitleDirs(t *testing.T) {
+	src := t.TempDir()
+	// One video: a subtitle file in Subs goes with it, whatever its name.
+	write(t, src, "Movie.2020.mkv", 10)
+	write(t, src, "Movie.2020.en.srt", 10)
+	write(t, src, "Subs/2_English.srt", 10)
+	write(t, src, "Subs/3_English.srt", 10)
+	write(t, src, "Subs/English.srt", 10)
+	write(t, src, "Subs/Movie.2020.fr.srt", 10)
+	write(t, src, "Subs/song.lrc", 10) // lyrics do not come from Subs
+	write(t, src, "Subs/notes.nfo", 10)
+	write(t, src, "Subs/.hidden.srt", 10)
+	write(t, src, "Subs/deeper/Movie.2020.de.srt", 10) // one level only
+	write(t, src, "song.flac", 10)                     // not a video
+	// Two videos: only the names tell which subtitles go where.
+	write(t, src, "show/ep1.mkv", 10)
+	write(t, src, "show/ep2.mkv", 10)
+	write(t, src, "show/Subtitles/ep1.en.srt", 10)
+	write(t, src, "show/Subtitles/English.srt", 10)
+	// A directory with videos is not a subtitle directory.
+	write(t, src, "anime/ep1.mkv", 10)
+	write(t, src, "anime/Sub/ep1.mkv", 10)
+	write(t, src, "anime/Sub/ep1.ass", 10)
+	write(t, src, "anime/Sub/English.srt", 10)
+
+	j := filepath.FromSlash
+	movie := []string{
+		"Movie.2020.mkv",
+		"  Movie.2020.en.srt .en.srt",
+		"  " + j("Subs/2_English.srt") + " .2.English.srt",
+		"  " + j("Subs/3_English.srt") + " .3.English.srt",
+		"  " + j("Subs/English.srt") + " .English.srt",
+		"  " + j("Subs/Movie.2020.fr.srt") + " .fr.srt",
+	}
+
+	got, err := Walk(Options{Source: src, Dest: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := append(slices.Clone(movie), "song.flac")
+	if g := rels(got); !slices.Equal(g, want) {
+		t.Fatalf("Walk =\n%s\nwant\n%s", strings.Join(g, "\n"), strings.Join(want, "\n"))
+	}
+
+	got, err = Walk(Options{Source: src, Dest: t.TempDir(), Recursive: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = append(slices.Clone(movie),
+		j("anime/Sub/ep1.mkv"),
+		"  "+j("anime/Sub/ep1.ass")+" .ass",
+		j("anime/ep1.mkv"),
+		j("show/ep1.mkv"),
+		"  "+j("show/Subtitles/ep1.en.srt")+" .en.srt",
+		j("show/ep2.mkv"),
+		"song.flac",
+	)
+	if g := rels(got); !slices.Equal(g, want) {
+		t.Fatalf("recursive Walk =\n%s\nwant\n%s", strings.Join(g, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestWalkVobSubAndText(t *testing.T) {
+	const (
+		vobsub   = "\x00\x00\x01\xba\x44\x00\x04\x00"
+		microDVD = "{0}{25}Hello\n{26}{50}World\n"
+		mpl2     = "[0][25]Hello\n[26][50]World\n"
+	)
+	src := t.TempDir()
+	write(t, src, "Movie.mkv", 10)
+	writeData(t, src, "Movie.en.idx", "# VobSub index file, v7\n")
+	writeData(t, src, "Movie.en.sub", vobsub)
+	writeData(t, src, "Movie.de.idx", "# VobSub index file, v7\n") // no .sub
+	writeData(t, src, "Movie.fr.sub", vobsub)                      // no .idx
+	writeData(t, src, "Movie.it.sub", microDVD)                    // text needs no .idx
+	writeData(t, src, "Movie.nl.SUB", vobsub)                      // the extension can be upper case
+	writeData(t, src, "Movie.nl.IDX", "# VobSub index file, v7\n")
+	writeData(t, src, "Movie.txt", microDVD)
+	writeData(t, src, "Movie.info.txt", "Ripped by someone. Enjoy!\n")
+	writeData(t, src, "Subs/English.idx", "# VobSub index file, v7\n")
+	writeData(t, src, "Subs/English.sub", vobsub)
+	writeData(t, src, "Subs/Polish.txt", mpl2)
+	writeData(t, src, "Subs/readme.txt", "Thanks.\n")
+	write(t, src, "song.flac", 10)
+	writeData(t, src, "song.txt", microDVD) // lyrics for Jellyfin, not subtitles
+
+	got, err := Walk(Options{Source: src, Dest: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := filepath.FromSlash
+	const noIdx = "VobSub data without its .idx file; jellybot moves the two only together"
+	want := []string{
+		"Movie.mkv",
+		"  Movie.en.idx .en.idx",
+		"  Movie.en.sub .en.sub",
+		"  Movie.it.sub .it.sub",
+		"  Movie.nl.IDX .nl.IDX",
+		"  Movie.nl.SUB .nl.SUB",
+		"  " + j("Subs/English.idx") + " .English.idx",
+		"  " + j("Subs/English.sub") + " .English.sub",
+		"  ⚠ Movie.de.idx: VobSub index without its .sub file; jellybot moves the two only together",
+		"  ⚠ Movie.fr.sub: " + noIdx,
+		"  ⚠ Movie.txt: MicroDVD subtitles in a .txt file: convert it to .srt (Jellyfin does not read .txt subtitles)",
+		"  ⚠ " + j("Subs/Polish.txt") + ": MPL2 subtitles in a .txt file: convert it to .srt (Jellyfin does not read .txt subtitles)",
+		"song.flac",
+	}
+	if g := rels(got); !slices.Equal(g, want) {
+		t.Fatalf("Walk =\n%s\nwant\n%s", strings.Join(g, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestLooseSuffix(t *testing.T) {
+	for name, want := range map[string]string{
+		"English.srt":        ".English.srt",
+		"2_English.srt":      ".2.English.srt",
+		"12_Brazilian.ass":   ".12.Brazilian.ass",
+		"English_SDH.srt":    ".English_SDH.srt",
+		"_English.srt":       "._English.srt",
+		"English (SDH).srt":  ".English (SDH).srt",
+		"en.forced.srt":      ".en.forced.srt",
+		"2_English.forced.s": ".2.English.forced.s",
+	} {
+		if got := looseSuffix(name); got != want {
+			t.Errorf("looseSuffix(%q) = %q, want %q", name, got, want)
+		}
+	}
 }
 
 func TestWalk(t *testing.T) {
@@ -211,6 +354,46 @@ func TestPlanDestinations(t *testing.T) {
 
 	c := p.Counts()
 	if c.Total != 5 || c.Matched != 3 || c.Ambiguous != 1 || c.Unmatched != 1 || c.Ready != 3 || c.ReadyBytes != 10+3+20+40 || c.Conflicts != 0 {
+		t.Fatalf("Counts = %+v", c)
+	}
+}
+
+func TestPlanSidecarCollision(t *testing.T) {
+	p := newPlan(t, t.TempDir(), t.TempDir(), Row{Rel: "m.mkv", Size: 10, Sidecars: []Sidecar{
+		{Rel: "m.en.srt", Suffix: ".en.srt", Size: 1},
+		{Rel: filepath.Join("Subs", "m.en.srt"), Suffix: ".en.srt", Size: 1},
+	}})
+	p.Handle(Identified{Gen: 1, Rel: "m.mkv", Result: ident.Result{Identity: movie("M", 2000, 1)}})
+	r := p.Row("m.mkv")
+	if r.Status != StatusConflict || r.Note != "two sidecars go to M (2000) [tmdbid-1].en.srt" || len(p.Ops()) != 0 {
+		t.Fatalf("row = %v %q", r.Status, r.Note)
+	}
+}
+
+func TestPlanWarnings(t *testing.T) {
+	p := newPlan(t, t.TempDir(), t.TempDir(),
+		Row{Rel: "a.mkv", Size: 10, Warnings: []Warning{{Rel: "a.txt", Text: "convert it"}}},
+		Row{Rel: "b.mkv", Size: 10, Warnings: []Warning{{Rel: "b.idx", Text: "no .sub"}, {Rel: "b.txt", Text: "convert it"}}},
+	)
+	p.Handle(Identified{Gen: 1, Rel: "a.mkv", Result: ident.Result{Identity: movie("A", 2000, 1)}})
+	p.Handle(Identified{Gen: 1, Rel: "b.mkv", Result: ident.Result{Reason: "no match"}})
+
+	if c := p.Counts(); c.Warnings != 3 || c.ReadyWarnings != 1 {
+		t.Fatalf("Counts = %+v", c)
+	}
+	var b strings.Builder
+	if err := p.WriteText(&b); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"    ⚠ a.txt: convert it\n", "    ⚠ b.idx: no .sub\n", ", 0 conflicts, 3 warnings; 1 ready"} {
+		if !strings.Contains(b.String(), want) {
+			t.Fatalf("WriteText lacks %q:\n%s", want, b.String())
+		}
+	}
+
+	// A skipped row does not count.
+	p.Row("b.mkv").Skip = true
+	if c := p.Counts(); c.Warnings != 1 {
 		t.Fatalf("Counts = %+v", c)
 	}
 }

@@ -40,6 +40,7 @@ type config struct {
 	osKey       string
 	acoustidKey string
 	minScore    float64
+	crossCheck  bool
 	layout      jellyfin.Layout
 }
 
@@ -87,6 +88,7 @@ func (c *config) setup(params clingy.Parameters) {
 	c.acoustidKey = params.Flag("acoustid-api-key", "AcoustID application API key", "").(string)
 	c.minScore = params.Flag("acoustid-min-score", "lowest AcoustID score to accept, above 0 and at most 1", ident.DefaultMinAcoustIDScore,
 		clingy.Type("score"), clingy.Transform(named("acoustid-min-score", parseScore))).(float64)
+	c.crossCheck = boolFlag(params, "imdb-cross-check", "drop an ambiguous OpenSubtitles candidate whose TMDB record has another IMDb ID")
 	c.layout.Movies = params.Flag("movies-dir", "movie library directory under the destination", jellyfin.DefaultLayout.Movies, clingy.Advanced).(string)
 	c.layout.Shows = params.Flag("shows-dir", "show library directory under the destination", jellyfin.DefaultLayout.Shows, clingy.Advanced).(string)
 	c.layout.Music = params.Flag("music-dir", "music library directory under the destination", jellyfin.DefaultLayout.Music, clingy.Advanced).(string)
@@ -145,6 +147,7 @@ func (c *config) open(log *slog.Logger) (*app, error) {
 		Log:         log,
 
 		MinAcoustIDScore: c.minScore,
+		CrossCheckIMDb:   c.crossCheck,
 	}
 	status := map[string]string{"srrDB": "✓", "MusicBrainz": "✓"}
 	if c.osKey != "" {

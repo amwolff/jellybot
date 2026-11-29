@@ -30,6 +30,8 @@ func server(t *testing.T, wantAuth func(*http.Request) bool) string {
 			_, _ = w.Write([]byte(`{"id":603,"title":"The Matrix","release_date":"1999-03-30","imdb_id":"tt0133093","runtime":136}`))
 		case "/tv/1396":
 			_, _ = w.Write([]byte(`{"id":1396,"name":"Breaking Bad","first_air_date":"2008-01-20"}`))
+		case "/tv/1396/external_ids":
+			_, _ = w.Write([]byte(`{"id":1396,"imdb_id":"tt0903747","tvdb_id":81189}`))
 		case "/tv/1396/season/1/episode/1":
 			_, _ = w.Write([]byte(`{"id":62085,"name":"Pilot","season_number":1,"episode_number":1,"air_date":"2008-01-20"}`))
 		default:
@@ -71,6 +73,11 @@ func TestClient(t *testing.T) {
 	s, ok, err := c.Series(ctx, 1396)
 	if err != nil || !ok || s.Name != "Breaking Bad" || s.Year() != 2008 {
 		t.Fatalf("Series = %+v, %v, %v", s, ok, err)
+	}
+
+	ids, ok, err := c.SeriesExternalIDs(ctx, 1396)
+	if err != nil || !ok || ids.IMDbID != "tt0903747" {
+		t.Fatalf("SeriesExternalIDs = %+v, %v, %v", ids, ok, err)
 	}
 
 	e, ok, err := c.Episode(ctx, 1396, 1, 1)

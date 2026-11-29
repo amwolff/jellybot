@@ -131,6 +131,7 @@ func setup(t *testing.T) (*Identifier, *fakeAPI) {
 	api.routes["/tmdb/tv/1396/season/1/episode/1"] = `{"id":62085,"name":"Pilot","season_number":1,"episode_number":1}`
 	api.routes["/tmdb/find/tt0123755"] = `{"movie_results":[{"id":431}],"tv_results":[],"tv_episode_results":[]}`
 	api.routes["/tmdb/find/tt0903747"] = `{"movie_results":[],"tv_results":[{"id":1396}],"tv_episode_results":[]}`
+	api.routes["/tmdb/find/tt0133093"] = `{"movie_results":[{"id":603}],"tv_results":[],"tv_episode_results":[]}`
 
 	return &Identifier{
 		Store:         p.Store,
@@ -220,7 +221,9 @@ func TestVideoOpenSubtitlesEpisode(t *testing.T) {
 func TestVideoAmbiguous(t *testing.T) {
 	x, api := setup(t)
 	f := testFile(t, t.TempDir(), "which one.mkv", 3, 300_000)
-	api.routes["/os/subtitles?"+hashOf(t, f)] = osBody(featureMatrix, featureReloaded)
+	// Two subtitles link the file to The Matrix Reloaded, which then goes
+	// first.
+	api.routes["/os/subtitles?"+hashOf(t, f)] = osBody(featureMatrix, featureReloaded, featureReloaded)
 
 	res, err := x.Identify(context.Background(), f, nil)
 	if err != nil {
@@ -229,17 +232,139 @@ func TestVideoAmbiguous(t *testing.T) {
 	if res.Identity != nil || len(res.Candidates) != 2 || !res.HasKey {
 		t.Fatalf("result = %+v", res)
 	}
-	if res.Candidates[0].Title != "The Matrix" || res.Candidates[1].Title != "The Matrix Reloaded" {
+	first, second := res.Candidates[0], res.Candidates[1]
+	if first.Title != "The Matrix Reloaded" || first.Links != 2 || second.Title != "The Matrix" || second.Links != 1 {
 		t.Fatalf("candidates = %+v", res.Candidates)
+	}
+	if want := "OpenSubtitles hash " + hashOf(t, f) + " (2 subtitles) → tmdb 604"; first.Detail != want {
+		t.Fatalf("detail = %q, want %q", first.Detail, want)
+	}
+	if !strings.Contains(second.Detail, "(1 subtitle) → tmdb 603") {
+		t.Fatalf("detail = %q", second.Detail)
 	}
 
 	// The choice of the user becomes the identity.
-	if err = x.Choose(res.Key, res.Candidates[1]); err != nil {
+	if err = x.Choose(res.Key, second); err != nil {
 		t.Fatal(err)
 	}
 	res, err = x.Identify(context.Background(), f, nil)
-	if err != nil || res.Identity == nil || res.Identity.TMDBID != 604 || res.Identity.Source != SourceUser {
+	if err != nil || res.Identity == nil || res.Identity.TMDBID != 603 || res.Identity.Source != SourceUser {
 		t.Fatalf("after Choose = %+v, %v", res, err)
+	}
+}
+
+func TestVideoAmbiguousSameTitle(t *testing.T) {
+	x, api := setup(t)
+	f := testFile(t, t.TempDir(), "matrix.mkv", 11, 300_000)
+	// The second feature has no TMDB ID, but its IMDb ID gives the same
+	// movie: that is one candidate, not two.
+	api.routes["/os/subtitles?"+hashOf(t, f)] = osBody(featureMatrix,
+		`{"feature_id":7,"feature_type":"Movie","title":"The Matrix","year":1999,"imdb_id":133093}`)
+
+	res, err := x.Identify(context.Background(), f, nil)
+	if err != nil || res.Identity == nil {
+		t.Fatalf("Identify = %+v, %v", res, err)
+	}
+	if id := res.Identity; id.TMDBID != 603 || id.Links != 2 || !strings.Contains(id.Detail, "(2 subtitles)") {
+		t.Fatalf("identity = %+v", id)
+	}
+}
+
+func TestVideoIMDbCrossCheck(t *testing.T) {
+	const (
+		// TMDB says that movie 604 is tt0234215.
+		reloadedBadIMDb = `{"feature_id":4,"feature_type":"Movie","title":"The Matrix Reloaded","year":2003,"imdb_id":999999,"tmdb_id":604}`
+		matrixBadIMDb   = `{"feature_id":5,"feature_type":"Movie","title":"The Matrix","year":1999,"imdb_id":888888,"tmdb_id":603}`
+		// TMDB gives no IMDb ID for movie 605.
+		noTMDBIMDb = `{"feature_id":6,"feature_type":"Movie","title":"Unknown","year":2000,"imdb_id":777777,"tmdb_id":605}`
+		// TMDB says that series 1397 is tt1111111.
+		pilotBadIMDb = `{"feature_id":8,"feature_type":"Episode","title":"Pilot","parent_title":"Other Show",
+			"parent_imdb_id":903747,"parent_tmdb_id":1397,"season_number":1,"episode_number":1}`
+	)
+
+	tests := []struct {
+		name     string
+		features []string
+		// want is the TMDB ID of the identity, or 0 for an ambiguous
+		// result with wantCands candidates.
+		want      int
+		wantCands int
+		// wantNote is in the detail of each result.
+		wantNote string
+	}{
+		{"movie", []string{featureMatrix, reloadedBadIMDb}, 603, 0, "; the IMDb check dropped 1 candidate) → tmdb 603"},
+		{"no IMDb ID at TMDB", []string{featureMatrix, reloadedBadIMDb, noTMDBIMDb}, 0, 2, "the IMDb check dropped 1 candidate"},
+		{"each is a mismatch", []string{matrixBadIMDb, reloadedBadIMDb}, 0, 2, "subtitle)"},
+		{"one candidate", []string{reloadedBadIMDb}, 604, 0, "(1 subtitle) → tmdb 604"},
+		{"episode", []string{pilotBadIMDb, featurePilot}, 1396, 0, "the IMDb check dropped 1 candidate"},
+	}
+	for i, tt := range tests {
+		for _, check := range []bool{false, true} {
+			x, api := setup(t)
+			x.CrossCheckIMDb = check
+			api.routes["/tmdb/movie/605"] = `{"id":605,"title":"Unknown","release_date":"2000-01-01"}`
+			api.routes["/tmdb/tv/1396/external_ids"] = `{"id":1396,"imdb_id":"tt0903747"}`
+			api.routes["/tmdb/tv/1397"] = `{"id":1397,"name":"Other Show","first_air_date":"2010-01-01"}`
+			api.routes["/tmdb/tv/1397/external_ids"] = `{"id":1397,"imdb_id":"tt1111111"}`
+			f := testFile(t, t.TempDir(), "x.mkv", byte(20+i), 300_000)
+			api.routes["/os/subtitles?"+hashOf(t, f)] = osBody(tt.features...)
+
+			res, err := x.Identify(context.Background(), f, nil)
+			if err != nil {
+				t.Fatalf("%s (check %v): %v", tt.name, check, err)
+			}
+			// Only the check of an episode needs the external IDs.
+			externalIDs := api.count("/tmdb/tv/1396/external_ids") + api.count("/tmdb/tv/1397/external_ids")
+			if wantCalls := check && tt.name == "episode"; (externalIDs > 0) != wantCalls {
+				t.Errorf("%s (check %v): %d external ID requests", tt.name, check, externalIDs)
+			}
+			if !check {
+				// Without the check, each feature is a candidate.
+				if n := len(tt.features); n > 1 && len(res.Candidates) != n || n == 1 && res.Identity == nil {
+					t.Errorf("%s without the check: %+v", tt.name, res)
+				}
+				continue
+			}
+
+			var details []string
+			switch {
+			case tt.want != 0 && (res.Identity == nil || res.Identity.TMDBID != tt.want):
+				t.Errorf("%s: result = %+v, want TMDB ID %d", tt.name, res, tt.want)
+				continue
+			case tt.want != 0:
+				details = append(details, res.Identity.Detail)
+			case len(res.Candidates) != tt.wantCands:
+				t.Errorf("%s: result = %+v, want %d candidates", tt.name, res, tt.wantCands)
+				continue
+			}
+			for _, c := range res.Candidates {
+				details = append(details, c.Detail)
+			}
+			for _, d := range details {
+				if !strings.Contains(d, tt.wantNote) {
+					t.Errorf("%s: detail = %q, want %q in it", tt.name, d, tt.wantNote)
+				}
+			}
+		}
+	}
+}
+
+func TestSameIMDb(t *testing.T) {
+	tests := []struct {
+		a, b string
+		want bool
+	}{
+		{"tt0133093", "tt0133093", true},
+		{"tt0133093", "tt133093", true},
+		{"TT0133093", "tt0133093", true},
+		{"tt0133093", "tt0234215", false},
+		{"tt12801262", "tt12801262", true},
+		{"nm0000206", "tt0000206", false},
+	}
+	for _, tt := range tests {
+		if got := sameIMDb(tt.a, tt.b); got != tt.want {
+			t.Errorf("sameIMDb(%q, %q) = %v, want %v", tt.a, tt.b, got, tt.want)
+		}
 	}
 }
 

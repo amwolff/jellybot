@@ -51,6 +51,7 @@ Each flag also reads an environment variable: `--tmdb-api-key` reads `JELLYBOT_T
 | `--opensubtitles-api-key` | | OpenSubtitles key. |
 | `--acoustid-api-key` | | AcoustID application key. |
 | `--acoustid-min-score` | 0.9 | Lowest AcoustID score to accept, above 0 and at most 1. |
+| `--imdb-cross-check` | off | Drop an ambiguous OpenSubtitles candidate whose TMDB record has another IMDb ID (see [ambiguous videos](#how-identification-works)). |
 | `--movies-dir`, `--shows-dir`, `--music-dir`, `--unidentified-dir` | `Movies`, … | Subdirectory names. |
 | `--unidentified-flat` | off | Put unidentified files directly in `Unidentified/`, without their subdirectories. Two files with the same name then show a conflict. |
 
@@ -75,7 +76,7 @@ srrDB and MusicBrainz do not need keys.
 | `m` | Copy or move |
 | `r` | Recursive on or off (scans again) |
 | `u` | Send an unmatched file to `Unidentified/` |
-| `c` | Next candidate of an ambiguous file (jellybot records the choice) |
+| `c` | Next candidate of an ambiguous file, the most-linked first (jellybot records the choice) |
 | `R` | Look up the row again, without the cache |
 | `a` | Apply (asks first) |
 | `q`, `ctrl+c` | Quit (`ctrl+c` during the apply step stops after the current file) |
@@ -87,6 +88,8 @@ srrDB and MusicBrainz do not need keys.
 2. If OpenSubtitles has no match, srrDB finds scene releases by exact file size. jellybot confirms each candidate with the CRC32 of the full file.
 3. TMDB gives the names.
 
+**Ambiguous videos:** users link subtitles to movies by hand, so OpenSubtitles can link one hash to more than one movie or episode. jellybot then shows each candidate with the number of subtitles that link it, the most-linked first. With `--imdb-cross-check`, jellybot also drops each candidate whose TMDB record has another IMDb ID than OpenSubtitles gives (a sign of a wrong link). If one candidate is left, it is the identity. If the check would drop all of them, it keeps them all. For a series, the check costs one more TMDB request.
+
 **Audio:**
 1. Embedded tags (artist, album, and title) give the path directly.
 2. Without tags, `fpcalc` makes a fingerprint, AcoustID finds the recording, and MusicBrainz gives the release.
@@ -94,6 +97,10 @@ srrDB and MusicBrainz do not need keys.
 AcoustID gives each match a score from 0 to 1. jellybot accepts a score of 0.9 or more; `--acoustid-min-score` changes this. AcoustID does not know tracks shorter than about 13 seconds (a short intro, for example), so jellybot cannot match these by fingerprint.
 
 **Sidecars:** subtitles (`.srt`, `.ass`, …) and lyrics (`.lrc`) go with their main file and keep their suffix, for example `.en.forced.srt`.
+
+- Subtitles can also be in a `Subs`, `Sub`, `Subtitles`, or `Subtitle` directory (in any case) next to the video, one level down. A file there whose name starts with the name of the video goes with that video. If the directory is next to only one video, all its subtitle files go with that video, and the whole name becomes the suffix: `Subs/English.srt` gives `.English.srt`. A numbered name in the RARBG style gives a dot after the number, so that Jellyfin finds the language: `Subs/2_English.srt` gives `.2.English.srt`. A directory with media files in it is not a subtitle directory.
+- VobSub subtitles (`.idx` and `.sub`) go only as a pair with the same name. A `.sub` file that is text (MicroDVD) goes alone.
+- Jellyfin does not read subtitles in `.txt` files (MicroDVD, MPL2, TMPlayer, and others). jellybot leaves them in the source and shows a warning (⚠) below the row: convert them to `.srt`, then scan again. The apply prompt tells how many of these files stay in the source.
 
 ## Naming a file yourself
 
