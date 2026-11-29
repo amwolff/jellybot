@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -138,7 +139,8 @@ func (s *Scanner) identify(ctx context.Context, gen int, opts Options, r Row, em
 // Walk lists the media files of opts.Source, with their sidecars, sorted by
 // path. It ignores hidden files and directories, and the destination if it
 // is inside the source. Sidecars are next to their main file, or in a
-// subtitle directory (see subtitleDirs) next to it.
+// subtitle directory (see subtitleDirs) next to it. Each audio file also
+// gets the covers of its album (see albumCovers).
 func Walk(opts Options) ([]Row, error) {
 	dirs := make(map[string]*dirEntries)
 	get := func(dir string) *dirEntries {
@@ -199,7 +201,16 @@ func Walk(opts Options) ([]Row, error) {
 
 	var rows []Row
 	for dir, d := range dirs {
-		rows = append(rows, dirRows(opts, dir, d)...)
+		var covers []Cover
+		if slices.ContainsFunc(d.files, isAudio) {
+			covers = albumCovers(opts.Source, dirs, dir)
+		}
+		for _, r := range dirRows(opts, dir, d) {
+			if r.Kind == media.Audio {
+				r.AlbumCovers = covers
+			}
+			rows = append(rows, r)
+		}
 	}
 	slices.SortFunc(rows, func(a, b Row) int { return cmp.Compare(a.Rel, b.Rel) })
 	return rows, nil
@@ -211,6 +222,75 @@ var subtitleDirs = map[string]bool{"sub": true, "subs": true, "subtitle": true, 
 
 func isSubtitleDir(name string) bool {
 	return subtitleDirs[strings.ToLower(name)]
+}
+
+// albumCovers returns the covers of the album of the audio files in dir:
+// the covers in dir or, if dir is a disc folder (see isDiscFolder) without
+// covers, those in its parent, if the parent has no audio files of its own.
+// Jellyfin reads the covers of a multi-disc album in its parent folder.
+func albumCovers(root string, dirs map[string]*dirEntries, dir string) []Cover {
+	covers := dirCovers(root, dir, dirs[dir])
+	if len(covers) > 0 || dir == root || !isDiscFolder(filepath.Base(dir)) {
+		return covers
+	}
+	parent := filepath.Dir(dir)
+	p := dirs[parent]
+	if p == nil || slices.ContainsFunc(p.files, isAudio) {
+		return nil
+	}
+	return dirCovers(root, parent, p)
+}
+
+// dirCovers returns the covers among the files of dir.
+func dirCovers(root, dir string, d *dirEntries) []Cover {
+	if d == nil {
+		return nil
+	}
+	var out []Cover
+	for _, e := range d.files {
+		if hidden(e.Name()) || !e.Type().IsRegular() || !media.IsCover(e.Name()) {
+			continue
+		}
+		info, err := e.Info()
+		// Jellyfin ignores empty images.
+		if err != nil || info.Size() == 0 {
+			continue
+		}
+		rel, err := filepath.Rel(root, filepath.Join(dir, e.Name()))
+		if err != nil {
+			continue
+		}
+		out = append(out, Cover{Rel: rel, Size: info.Size()})
+	}
+	return out
+}
+
+// discPrefixes are the prefixes of the names of the disc folders of an
+// album, as Jellyfin knows them (its AlbumStackingPrefixes).
+var discPrefixes = []string{"cd", "digital media", "disc", "disk", "vol", "volume", "part", "act"}
+
+var discSeparators = regexp.MustCompile(`[-.()\s]+`)
+
+// isDiscFolder reports whether Jellyfin reads a folder with the name as one
+// disc of the album in the parent folder: a prefix such as "CD" or "Disc",
+// then a number, as in "CD1", "Disc 2", and "(Disc 3) Bonus" (its
+// AlbumParser).
+func isDiscFolder(name string) bool {
+	name = strings.TrimLeft(discSeparators.ReplaceAllString(name, " "), " ")
+	for _, prefix := range discPrefixes {
+		if len(name) < len(prefix) || !strings.EqualFold(name[:len(prefix)], prefix) {
+			continue
+		}
+		num, _, _ := strings.Cut(strings.TrimSpace(name[len(prefix):]), " ")
+		if _, err := strconv.Atoi(num); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+func isAudio(e fs.DirEntry) bool {
+	return !e.IsDir() && !hidden(e.Name()) && media.Classify(e.Name()) == media.Audio
 }
 
 // dirEntries are the files of one directory and the names of its subtitle

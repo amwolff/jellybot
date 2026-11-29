@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"github.com/amwolff/jellybot/internal/fsop"
 	"github.com/amwolff/jellybot/internal/ident"
 	"github.com/amwolff/jellybot/internal/jellyfin"
+	"github.com/amwolff/jellybot/internal/media"
 	"github.com/amwolff/jellybot/internal/provider/providertest"
 	"github.com/amwolff/jellybot/internal/store"
 )
@@ -49,6 +51,9 @@ func rels(rows []Row) []string {
 		}
 		for _, w := range r.Warnings {
 			out = append(out, "  ⚠ "+w.Rel+": "+w.Text)
+		}
+		for _, c := range r.AlbumCovers {
+			out = append(out, "  cover "+c.Rel)
 		}
 	}
 	return out
@@ -183,6 +188,102 @@ func TestLooseSuffix(t *testing.T) {
 	}
 }
 
+func TestWalkCovers(t *testing.T) {
+	src := t.TempDir()
+	write(t, src, "A/01.flac", 10)
+	write(t, src, "A/02.flac", 10)
+	write(t, src, "A/cover.jpg", 10)
+	write(t, src, "A/Folder.PNG", 10)
+	write(t, src, "A/front.jpg", 10)  // Jellyfin does not read this name
+	write(t, src, "A/default.jpg", 0) // nor an empty image
+	write(t, src, "A/.cover.jpg", 10)
+	// A multi-disc album has its covers in the parent of the disc folders.
+	write(t, src, "B/CD1/01.flac", 10)
+	write(t, src, "B/CD2/01.flac", 10)
+	write(t, src, "B/cover.jpg", 10)
+	// The covers of a disc folder go first.
+	write(t, src, "C/Disc 1/01.flac", 10)
+	write(t, src, "C/Disc 1/cover.jpg", 10)
+	write(t, src, "C/Disc 2/01.flac", 10)
+	// A parent with audio files of its own is an album of its own.
+	write(t, src, "D/01.flac", 10)
+	write(t, src, "D/CD1/01.flac", 10)
+	write(t, src, "D/folder.jpg", 10)
+	// Only audio files have covers.
+	write(t, src, "E/movie.mkv", 10)
+	write(t, src, "E/folder.jpg", 10)
+	// The parent of a folder that is not a disc folder is not its album.
+	write(t, src, "F/Live/01.flac", 10)
+	write(t, src, "F/cover.jpg", 10)
+
+	got, err := Walk(Options{Source: src, Recursive: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := filepath.Join
+	want := []string{
+		j("A", "01.flac"),
+		"  cover " + j("A", "Folder.PNG"),
+		"  cover " + j("A", "cover.jpg"),
+		j("A", "02.flac"),
+		"  cover " + j("A", "Folder.PNG"),
+		"  cover " + j("A", "cover.jpg"),
+		j("B", "CD1", "01.flac"),
+		"  cover " + j("B", "cover.jpg"),
+		j("B", "CD2", "01.flac"),
+		"  cover " + j("B", "cover.jpg"),
+		j("C", "Disc 1", "01.flac"),
+		"  cover " + j("C", "Disc 1", "cover.jpg"),
+		j("C", "Disc 2", "01.flac"),
+		j("D", "01.flac"),
+		"  cover " + j("D", "folder.jpg"),
+		j("D", "CD1", "01.flac"),
+		j("E", "movie.mkv"),
+		j("F", "Live", "01.flac"),
+	}
+	if g := rels(got); !slices.Equal(g, want) {
+		t.Fatalf("Walk =\n%s\nwant\n%s", strings.Join(g, "\n"), strings.Join(want, "\n"))
+	}
+
+	// Without recursion, the covers are those of the source.
+	sub := filepath.Join(src, "B", "CD1")
+	write(t, sub, "cover.jpg", 10)
+	got, err = Walk(Options{Source: sub})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := rels(got); !slices.Equal(g, []string{"01.flac", "  cover cover.jpg"}) {
+		t.Fatalf("Walk of a disc folder = %q", g)
+	}
+}
+
+func TestIsDiscFolder(t *testing.T) {
+	for name, want := range map[string]bool{
+		"CD1":              true,
+		"cd 2":             true,
+		"Disc 1":           true,
+		"Disc1":            true,
+		"DISK.02":          true,
+		"(Disc 3) Bonus":   true,
+		"CD 1 - Live":      true,
+		"Vol. 2":           true,
+		"Volume 3":         true,
+		"Part 1":           true,
+		"Act-2":            true,
+		"Digital Media 01": true,
+		"CD":               false,
+		"Disc One":         false,
+		"Discography":      false,
+		"CD1of2":           false,
+		"Bonus":            false,
+		"":                 false,
+	} {
+		if got := isDiscFolder(name); got != want {
+			t.Errorf("isDiscFolder(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
+
 func TestWalk(t *testing.T) {
 	src := t.TempDir()
 	write(t, src, "the other movie with Mace Windu.mkv", 10)
@@ -235,6 +336,10 @@ func TestWalk(t *testing.T) {
 
 func movie(title string, year, tmdbID int) *ident.Identity {
 	return &ident.Identity{Kind: ident.KindMovie, Title: title, Year: year, TMDBID: tmdbID}
+}
+
+func track(artist, album string, n int) *ident.Identity {
+	return &ident.Identity{Kind: ident.KindTrack, Artist: artist, Album: album, TrackTitle: fmt.Sprintf("Track %d", n), Track: n}
 }
 
 func newPlan(t *testing.T, src, dst string, rows ...Row) *Plan {
@@ -396,6 +501,150 @@ func TestPlanWarnings(t *testing.T) {
 	if c := p.Counts(); c.Warnings != 1 {
 		t.Fatalf("Counts = %+v", c)
 	}
+}
+
+func TestPlanCovers(t *testing.T) {
+	src, dst := t.TempDir(), t.TempDir()
+	covers := func(rels ...string) []Cover {
+		var out []Cover
+		for _, rel := range rels {
+			write(t, src, rel, 10)
+			out = append(out, Cover{Rel: rel, Size: 10})
+		}
+		return out
+	}
+	a := covers("A/cover.jpg", "A/folder.jpg")
+	mixed := covers("M/cover.jpg")
+	p1, p2 := covers("P/cover.jpg"), covers("P2/cover.jpg")
+	present := covers("S/cover.jpg")
+	other := covers("T/cover.jpg")
+	var rows []Row
+	for rel, cs := range map[string][]Cover{
+		"A/00.flac": a, "A/01.flac": a, "A/02.flac": a,
+		"M/1.flac": mixed, "M/2.flac": mixed,
+		"P/1.flac": p1, "P2/2.flac": p2,
+		"S/1.flac": present, "T/1.flac": other,
+	} {
+		write(t, src, rel, 10)
+		rows = append(rows, Row{Rel: rel, Size: 10, Kind: media.Audio, AlbumCovers: cs})
+	}
+	slices.SortFunc(rows, func(x, y Row) int { return strings.Compare(x.Rel, y.Rel) })
+	p := newPlan(t, src, dst, rows...)
+	// An unmatched track of the album does not count.
+	p.Handle(Identified{Gen: 1, Rel: "A/00.flac", Result: ident.Result{Reason: "no match"}})
+	p.Handle(Identified{Gen: 1, Rel: "A/01.flac", Result: ident.Result{Identity: track("X", "A", 1)}})
+	p.Handle(Identified{Gen: 1, Rel: "A/02.flac", Result: ident.Result{Identity: track("X", "A", 2)}})
+	p.Handle(Identified{Gen: 1, Rel: "M/1.flac", Result: ident.Result{Identity: track("X", "M1", 1)}})
+	p.Handle(Identified{Gen: 1, Rel: "M/2.flac", Result: ident.Result{Identity: track("X", "M2", 2)}})
+	p.Handle(Identified{Gen: 1, Rel: "P/1.flac", Result: ident.Result{Identity: track("X", "P", 1)}})
+	p.Handle(Identified{Gen: 1, Rel: "P2/2.flac", Result: ident.Result{Identity: track("X", "P", 2)}})
+	p.Handle(Identified{Gen: 1, Rel: "S/1.flac", Result: ident.Result{Identity: track("X", "S", 1)}})
+	p.Handle(Identified{Gen: 1, Rel: "T/1.flac", Result: ident.Result{Identity: track("X", "T", 1)}})
+	// The library has the cover of S, and another cover for T.
+	sDir, tDir := filepath.Join("Music", "X", "S"), filepath.Join("Music", "X", "T")
+	writeData(t, dst, filepath.Join(sDir, "cover.jpg"), string(mustRead(t, filepath.Join(src, "S", "cover.jpg"))))
+	write(t, dst, filepath.Join(tDir, "cover.jpg"), 20)
+	p.Recompute()
+
+	text := func(r *Row) []string {
+		var out []string
+		for _, c := range r.Covers {
+			out = append(out, c.Rel+" → "+c.Dest+c.Note)
+		}
+		return out
+	}
+	aDir := filepath.Join("Music", "X", "A")
+	for rel, want := range map[string][]string{
+		"A/00.flac": nil,
+		"A/01.flac": {
+			filepath.Join("A", "cover.jpg") + " → " + filepath.Join(aDir, "cover.jpg"),
+			filepath.Join("A", "folder.jpg") + " → " + filepath.Join(aDir, "folder.jpg"),
+		},
+		"A/02.flac": nil,
+		"M/1.flac":  {filepath.Join("M", "cover.jpg") + " → its tracks go to 2 albums"},
+		"M/2.flac":  nil,
+		"P/1.flac":  {filepath.Join("P", "cover.jpg") + " → " + filepath.Join("Music", "X", "P", "cover.jpg")},
+		"P2/2.flac": {filepath.Join("P2", "cover.jpg") + " → same destination as " + filepath.Join("P", "cover.jpg")},
+		"S/1.flac":  nil,
+		"T/1.flac":  {filepath.Join("T", "cover.jpg") + " → a different file is at " + filepath.Join(tDir, "cover.jpg")},
+	} {
+		if got := text(p.Row(rel)); !slices.Equal(got, want) {
+			t.Errorf("covers of %s = %q, want %q", rel, got, want)
+		}
+	}
+	c := p.Counts()
+	if c.Ready != 8 || c.ReadyBytes != 8*10+3*10 || c.Warnings != 3 || c.ReadyWarnings != 3 {
+		t.Fatalf("Counts = %+v", c)
+	}
+	var b bytes.Buffer
+	if err := p.WriteText(&b); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"\n    ↳ " + filepath.Join("A", "cover.jpg") + " → " + filepath.Join(aDir, "cover.jpg") + "\n",
+		"\n    ⚠ " + filepath.Join("M", "cover.jpg") + ": its tracks go to 2 albums\n",
+		"3 warnings",
+	} {
+		if !strings.Contains(b.String(), want) {
+			t.Fatalf("WriteText lacks %q:\n%s", want, b.String())
+		}
+	}
+
+	// When the first track is skipped, the covers go with the next one.
+	p.Row("A/01.flac").Skip = true
+	p.Recompute()
+	if got := text(p.Row("A/02.flac")); len(got) != 2 || len(p.Row("A/01.flac").Covers) != 0 {
+		t.Fatalf("covers after skip = %q", got)
+	}
+	// A skipped track does not count: the album has one directory.
+	p.Handle(Identified{Gen: 1, Rel: "M/1.flac", Result: ident.Result{Identity: track("X", "M1", 1)}})
+	p.Row("M/2.flac").Skip = true
+	p.Recompute()
+	if got := text(p.Row("M/1.flac")); !slices.Equal(got, []string{filepath.Join("M", "cover.jpg") + " → " + filepath.Join("Music", "X", "M1", "cover.jpg")}) {
+		t.Fatalf("covers of M = %q", got)
+	}
+
+	// The covers go after the track. Then they are done, even though
+	// another track of the album is ready (and their source is gone).
+	var ops []string
+	for _, op := range p.Ops() {
+		if op.Row.Rel == "A/02.flac" {
+			ops = append(ops, filepath.Base(op.Src))
+		}
+	}
+	if !slices.Equal(ops, []string{"02.flac", "cover.jpg", "folder.jpg"}) {
+		t.Fatalf("ops of A/02.flac = %q", ops)
+	}
+	folder := mustRead(t, filepath.Join(src, "A", "folder.jpg"))
+	var results []OpDone
+	Run(context.Background(), &fsop.Applier{Mode: fsop.Move}, nil, p.Ops(), func(ApplyProgress) {},
+		func(d OpDone) { results = append(results, d); p.Applied(d) })
+	for _, d := range results {
+		if d.Err != nil {
+			t.Fatalf("Run: %+v", d)
+		}
+	}
+	if !bytes.Equal(mustRead(t, filepath.Join(dst, aDir, "folder.jpg")), folder) {
+		t.Fatal("folder.jpg was not moved")
+	}
+	p.Row("A/01.flac").Skip = false
+	p.InvalidateDisk()
+	p.Recompute()
+	if got := p.Row("A/01.flac"); !got.Included() || len(got.Covers) != 0 {
+		t.Fatalf("A/01.flac after apply = %+v", got)
+	}
+	if got := text(p.Row("A/02.flac")); len(got) != 2 {
+		t.Fatalf("covers of the applied track = %q", got)
+	}
+}
+
+func mustRead(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path) //nolint:gosec // test paths
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
 
 func TestPlanDisk(t *testing.T) {

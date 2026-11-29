@@ -98,6 +98,9 @@ func TestModel(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(src, "banger lol.lrc"), []byte("[00:01.00]One more time"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(src, "folder.jpg"), []byte("not really a cover"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	writeWAV(t, filepath.Join(src, "mystery noise.wav"))
 	if err := os.MkdirAll(filepath.Join(src, "deeper"), 0o750); err != nil {
 		t.Fatal(err)
@@ -127,6 +130,7 @@ func TestModel(t *testing.T) {
 		filepath.FromSlash("Music/Daft Punk/Discovery (2001)/01 - One More Time.wav"),
 		"↳ banger lol.lrc",
 		"↳ 01 - One More Time.lrc",
+		"↳ folder.jpg",
 		"✗ unmatched: incomplete tags; install fpcalc for fingerprints",
 		"mode: COPY",
 		"recursive: off",
@@ -136,6 +140,9 @@ func TestModel(t *testing.T) {
 		if !strings.Contains(v, want) {
 			t.Fatalf("view lacks %q:\n%s", want, v)
 		}
+	}
+	if r := m.plan.Row("banger lol.wav"); rowLines(r) != 3 {
+		t.Fatalf("rowLines = %d, want the row, its lyrics, and its cover", rowLines(r))
 	}
 	if strings.Contains(v, "more noise.wav") {
 		t.Fatalf("non-recursive view shows a nested file:\n%s", v)
@@ -169,6 +176,7 @@ func TestModel(t *testing.T) {
 	for rel, dest := range map[string]string{
 		"banger lol.wav":    "Music/Daft Punk/Discovery (2001)/01 - One More Time.wav",
 		"banger lol.lrc":    "Music/Daft Punk/Discovery (2001)/01 - One More Time.lrc",
+		"folder.jpg":        "Music/Daft Punk/Discovery (2001)/folder.jpg",
 		"mystery noise.wav": "Unidentified/mystery noise.wav",
 	} {
 		want, _ := os.ReadFile(filepath.Join(src, rel))                       //nolint:gosec // test paths

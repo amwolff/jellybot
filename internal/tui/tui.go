@@ -403,9 +403,9 @@ func (m *Model) bodyHeight() int {
 }
 
 // rowLines is the number of display lines of r: the row, its sidecars,
-// and its warnings.
+// its covers, and its warnings.
 func rowLines(r *engine.Row) int {
-	return 1 + len(r.Sidecars) + len(r.Warnings)
+	return 1 + len(r.Sidecars) + len(r.Covers) + len(r.Warnings)
 }
 
 // lineStarts returns the index of the first display line of each row.
@@ -548,7 +548,8 @@ func (m *Model) render() string {
 	return b.String()
 }
 
-// subLines renders the sidecars and the warnings of r, one line each.
+// subLines renders the sidecars, the covers, and the warnings of r, one
+// line each.
 func subLines(r *engine.Row, lw, rw int, sep string) []string {
 	// The paths are relative to the directory of the main file, so that
 	// Subs/English.srt shows where it is.
@@ -572,6 +573,17 @@ func subLines(r *engine.Row, lw, rw int, sep string) []string {
 	style := styleWarn
 	if r.Skip {
 		style = styleSkipped
+	}
+	for _, c := range r.Covers {
+		if c.Note != "" {
+			l := "  ⚠ " + truncateMiddle(near(c.Rel), lw-4)
+			rt := "  " + truncateMiddle(c.Note, rw-2)
+			out = append(out, style.Render(pad(l, lw))+sep+style.Render(pad(rt, rw)))
+			continue
+		}
+		l := "  ↳ " + truncateMiddle(near(c.Rel), lw-4)
+		rt := "  ↳ " + truncateMiddle(filepath.Base(c.Dest), rw-4)
+		out = append(out, styleFaint.Render(pad(l, lw))+sep+styleFaint.Render(pad(rt, rw)))
 	}
 	for _, w := range r.Warnings {
 		l := "  ⚠ " + truncateMiddle(near(w.Rel), lw-4)

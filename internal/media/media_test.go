@@ -66,6 +66,19 @@ func TestIsSubtitle(t *testing.T) {
 	}
 }
 
+func TestIsCover(t *testing.T) {
+	for name, want := range map[string]bool{
+		"cover.jpg": true, "Folder.PNG": true, "albumart.webp": true, "jacket.jpeg": true,
+		"default.gif": true, "poster.tbn": true, "folder.svg": true,
+		"front.jpg": false, "AlbumArtSmall.jpg": false, "cover.txt": false, "cover": false,
+		"Cover (1).jpg": false, "cover.jpg.bak": false, "my cover.jpg": false,
+	} {
+		if got := IsCover(name); got != want {
+			t.Errorf("IsCover(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
+
 func TestTextSubtitleFormat(t *testing.T) {
 	tests := []struct {
 		name, data, want string

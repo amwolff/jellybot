@@ -67,6 +67,23 @@ func IsSubtitle(name string) bool {
 	return subtitleExts[strings.ToLower(filepath.Ext(name))]
 }
 
+// coverNames are the names, without the extension and in lower case, of the
+// images that Jellyfin reads as the cover of the album in their folder, and
+// imageExts are the image extensions that it reads (see its
+// LocalImageProvider).
+var (
+	coverNames = set("folder", "poster", "cover", "jacket", "default", "albumart")
+	imageExts  = set(".png", ".jpg", ".jpeg", ".webp", ".tbn", ".gif", ".svg")
+)
+
+// IsCover reports whether name is an image that Jellyfin reads as the cover
+// of the album in its folder, for example cover.jpg or Folder.PNG. Jellyfin
+// does not read other names, such as front.jpg.
+func IsCover(name string) bool {
+	ext := filepath.Ext(name)
+	return imageExts[strings.ToLower(ext)] && coverNames[strings.ToLower(strings.TrimSuffix(name, ext))]
+}
+
 // SidecarSuffix reports whether name is a sidecar of the main file
 // mainName in the same directory, and returns its suffix: the part after
 // the base name of the main file, for example ".en.forced.srt". The match
