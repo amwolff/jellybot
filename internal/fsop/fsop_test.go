@@ -223,6 +223,25 @@ func TestCanceled(t *testing.T) {
 	}
 }
 
+// applyModes are the ways that files go into the library: a copy, a move
+// by renaming, and a move across filesystems, which copies.
+var applyModes = []struct {
+	name  string
+	mode  Mode
+	exdev bool
+}{{"copy", Copy, false}, {"move", Move, false}, {"move across filesystems", Move, true}}
+
+// crossDevice makes each rename of a path in dir fail as a rename across
+// filesystems.
+func crossDevice(a *Applier, dir string) {
+	a.rename = func(oldpath, newpath string) error {
+		if filepath.Dir(oldpath) == dir {
+			return &os.LinkError{Op: "rename", Old: oldpath, New: newpath, Err: syscall.EXDEV}
+		}
+		return os.Rename(oldpath, newpath)
+	}
+}
+
 func TestOverrides(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Unix modes and owners")
@@ -233,8 +252,8 @@ func TestOverrides(t *testing.T) {
 	}
 	owner := Owner{UID: os.Getuid(), GID: os.Getgid(), Set: true}
 
-	for _, mode := range []Mode{Copy, Move} {
-		t.Run(mode.String(), func(t *testing.T) {
+	for _, am := range applyModes {
+		t.Run(am.name, func(t *testing.T) {
 			root := t.TempDir()
 			src, data, mtime := writeSource(t, root, 1000)
 
@@ -244,7 +263,10 @@ func TestOverrides(t *testing.T) {
 			}
 			dst := dstPath(lib)
 
-			a := &Applier{Mode: mode, Modes: modes, Owner: owner}
+			a := &Applier{Mode: am.mode, Modes: modes, Owner: owner}
+			if am.exdev {
+				crossDevice(a, root)
+			}
 			if err := a.Apply(context.Background(), src, dst); err != nil {
 				t.Fatal(err)
 			}
@@ -542,12 +564,15 @@ func TestApplyDirOverrides(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner := Owner{UID: os.Getuid(), GID: os.Getgid(), Set: true}
-	for _, mode := range []Mode{Copy, Move} {
-		t.Run(mode.String(), func(t *testing.T) {
+	for _, am := range applyModes {
+		t.Run(am.name, func(t *testing.T) {
 			root := t.TempDir()
 			src, files, mtime := writeDVD(t, root, dvdNames...)
 			dst := dvdDst(root)
-			a := &Applier{Mode: mode, Modes: modes, Owner: owner}
+			a := &Applier{Mode: am.mode, Modes: modes, Owner: owner}
+			if am.exdev {
+				crossDevice(a, src)
+			}
 			if err := a.ApplyDir(context.Background(), src, dst, dvdNames); err != nil {
 				t.Fatal(err)
 			}
