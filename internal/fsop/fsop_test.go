@@ -585,3 +585,194 @@ func TestApplyDirOverrides(t *testing.T) {
 		})
 	}
 }
+
+// upper is a conversion: it writes the bytes of src in upper case to dst.
+// It checks that dst is a new, empty file.
+func upper(t *testing.T, wantDir string) func(ctx context.Context, src, dst string) error {
+	return func(_ context.Context, src, dst string) error {
+		if filepath.Dir(dst) != wantDir {
+			t.Errorf("convert got %s, want a file in %s", dst, wantDir)
+		}
+		if fi, err := os.Stat(dst); err != nil || fi.Size() != 0 {
+			t.Errorf("convert got %s: %v, want an empty file", dst, err)
+		}
+		b, err := os.ReadFile(src) //nolint:gosec // test paths
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(dst, bytes.ToUpper(b), 0o600) //nolint:gosec // test paths
+	}
+}
+
+func writeText(t *testing.T, dir string) string {
+	t.Helper()
+	src := filepath.Join(dir, "Movie.pl.txt")
+	if err := os.WriteFile(src, []byte("{0}{25}hello\n"), 0o640); err != nil { //nolint:gosec // 0640 differs from the 0600 of temporary files
+		t.Fatal(err)
+	}
+	return src
+}
+
+func TestConvert(t *testing.T) {
+	for _, mode := range []Mode{Copy, Move} {
+		t.Run(mode.String(), func(t *testing.T) {
+			root := t.TempDir()
+			src := writeText(t, root)
+			dst := filepath.Join(root, "lib", "Movies", "M (2000)", "M (2000).pl.srt")
+
+			a := &Applier{Mode: mode}
+			if err := a.Convert(context.Background(), src, dst, upper(t, filepath.Dir(dst))); err != nil {
+				t.Fatal(err)
+			}
+			got, err := os.ReadFile(dst) //nolint:gosec // test paths
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != "{0}{25}HELLO\n" {
+				t.Fatalf("dst = %q", got)
+			}
+			fi, err := os.Stat(dst)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if fi.Mode().Perm() != 0o640 && runtime.GOOS != "windows" {
+				t.Fatalf("mode = %v, want the 0640 of the source", fi.Mode().Perm())
+			}
+			assertNoTemp(t, filepath.Dir(dst))
+			_, err = os.Stat(src)
+			if mode == Copy && err != nil {
+				t.Fatalf("copy removed the source: %v", err)
+			}
+			if mode == Move {
+				assertGone(t, src)
+			}
+		})
+	}
+}
+
+func TestConvertOverrides(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix modes and owners")
+	}
+	modes, err := ParseModes("D0750,F0604")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	src := writeText(t, root)
+	dst := filepath.Join(root, "lib", "M (2000).pl.srt")
+
+	a := &Applier{Mode: Move, Modes: modes, Owner: Owner{UID: os.Getuid(), GID: os.Getgid(), Set: true}}
+	if err := a.Convert(context.Background(), src, dst, upper(t, filepath.Dir(dst))); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]fs.FileMode{dst: 0o604, filepath.Dir(dst): 0o750} {
+		fi, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode().Perm() != want {
+			t.Fatalf("%s mode = %v, want %v", path, fi.Mode().Perm(), want)
+		}
+	}
+}
+
+func TestConvertFailure(t *testing.T) {
+	errConvert := errors.New("convert failed")
+	for _, tc := range []struct {
+		name string
+		// prepare runs before Convert, with the destination.
+		prepare func(t *testing.T, dst string)
+		a       Applier
+		convert func(t *testing.T, dst string) func(ctx context.Context, src, tmp string) error
+		cancel  bool
+		want    error
+	}{
+		{
+			name: "convert fails",
+			convert: func(*testing.T, string) func(context.Context, string, string) error {
+				return func(context.Context, string, string) error { return errConvert }
+			},
+			want: errConvert,
+		},
+		{
+			name: "destination exists",
+			prepare: func(t *testing.T, dst string) {
+				if err := os.WriteFile(dst, []byte("mine"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			},
+			convert: func(t *testing.T, _ string) func(context.Context, string, string) error {
+				return func(context.Context, string, string) error {
+					t.Error("convert ran")
+					return nil
+				}
+			},
+			want: ErrExists,
+		},
+		{
+			name: "destination appears",
+			convert: func(t *testing.T, dst string) func(context.Context, string, string) error {
+				return func(context.Context, string, string) error {
+					if err := os.WriteFile(dst, []byte("mine"), 0o600); err != nil {
+						t.Fatal(err)
+					}
+					return nil
+				}
+			},
+			want: ErrExists,
+		},
+		{
+			name:   "canceled",
+			cancel: true,
+			convert: func(t *testing.T, _ string) func(context.Context, string, string) error {
+				return func(context.Context, string, string) error {
+					t.Error("convert ran")
+					return nil
+				}
+			},
+			want: context.Canceled,
+		},
+		{
+			name: "override fails",
+			a:    Applier{Owner: Owner{UID: os.Getuid() + 1, GID: os.Getgid(), Set: true}},
+			convert: func(t *testing.T, dst string) func(context.Context, string, string) error {
+				return upper(t, filepath.Dir(dst))
+			},
+			want: fs.ErrPermission,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.a.Owner.Set && (runtime.GOOS == "windows" || os.Getuid() == 0) {
+				t.Skip("needs a user that cannot chown to another user")
+			}
+			dir := t.TempDir()
+			src := writeText(t, dir)
+			dst := filepath.Join(dir, "M (2000).pl.srt")
+			if tc.prepare != nil {
+				tc.prepare(t, dst)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if tc.cancel {
+				cancel()
+			}
+
+			a := tc.a
+			a.Mode = Move
+			if err := a.Convert(ctx, src, dst, tc.convert(t, dst)); !errors.Is(err, tc.want) {
+				t.Fatalf("err = %v, want %v", err, tc.want)
+			}
+			if got, err := os.ReadFile(src); err != nil || string(got) != "{0}{25}hello\n" { //nolint:gosec // test paths
+				t.Fatalf("source = %q, %v", got, err)
+			}
+			if got, err := os.ReadFile(dst); tc.want == ErrExists && string(got) != "mine" { //nolint:gosec // test paths
+				t.Fatalf("destination = %q, %v; want it untouched", got, err)
+			}
+			if tc.want != ErrExists {
+				assertGone(t, dst)
+			}
+			assertNoTemp(t, dir)
+		})
+	}
+}

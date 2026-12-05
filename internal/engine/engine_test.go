@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/amwolff/jellybot/internal/media"
 	"github.com/amwolff/jellybot/internal/provider/providertest"
 	"github.com/amwolff/jellybot/internal/store"
+	"github.com/amwolff/jellybot/internal/subconv"
 )
 
 func write(t *testing.T, root, rel string, size int) {
@@ -57,7 +59,11 @@ func rels(rows []Row) []string {
 	for _, r := range rows {
 		out = append(out, r.Rel)
 		for _, sc := range r.Sidecars {
-			out = append(out, "  "+sc.Rel+" "+sc.Suffix)
+			line := "  " + sc.Rel + " " + sc.Suffix
+			if sc.Format != "" {
+				line += " (" + sc.Format + ")"
+			}
+			out = append(out, line)
 		}
 		for _, w := range r.Warnings {
 			out = append(out, "  ⚠ "+w.Rel+": "+w.Text)
@@ -185,8 +191,8 @@ func TestWalkVobSubAndText(t *testing.T) {
 		"  " + j("Subs/English.sub") + " .English.sub",
 		"  ⚠ Movie.de.idx: VobSub index without its .sub file; jellybot moves the two only together",
 		"  ⚠ Movie.fr.sub: " + noIdx,
-		"  ⚠ Movie.txt: MicroDVD subtitles in a .txt file: convert it to .srt (Jellyfin does not read .txt subtitles)",
-		"  ⚠ " + j("Subs/Polish.txt") + ": MPL2 subtitles in a .txt file: convert it to .srt (Jellyfin does not read .txt subtitles)",
+		"  ⚠ Movie.txt: MicroDVD subtitles in a .txt file: install ffmpeg to convert it (Jellyfin does not read .txt subtitles)",
+		"  ⚠ " + j("Subs/Polish.txt") + ": MPL2 subtitles in a .txt file: install ffmpeg to convert it (Jellyfin does not read .txt subtitles)",
 		"song.flac",
 	}
 	if g := rels(got); !slices.Equal(g, want) {
@@ -194,6 +200,108 @@ func TestWalkVobSubAndText(t *testing.T) {
 	}
 	// The files with warnings are not other files.
 	checkOthers(t, others, "Movie.info.txt", "song.txt")
+}
+
+func TestWalkTextSubtitles(t *testing.T) {
+	const (
+		microDVD = "{0}{25}Hello\n{26}{50}World\n"
+		cp1250   = "{0}{25}Za\xbf\xf3\xb3\xe6\n{26}{50}World\n"
+		mpl2     = "[0][25]Hello\n[26][50]World\n"
+		subRip   = "1\n00:00:01,000 --> 00:00:02,000\nHello\n\n2\n00:00:03,000 --> 00:00:04,000\nWorld\n"
+		tmPlayer = "00:00:01:Hello\n00:00:03:World\n"
+		other    = "MicroDVD subtitles in a .txt file; jellybot leaves it, because it would get the name of "
+	)
+	src := t.TempDir()
+	write(t, src, "Movie.mkv", 10)
+	writeData(t, src, "Movie.pl.txt", microDVD)
+	writeData(t, src, "Movie.en.txt", subRip)
+	writeData(t, src, "Movie.cs.txt", cp1250)
+	writeData(t, src, "Movie.de.TXT", tmPlayer) // the extension can be upper case
+	writeData(t, src, "Movie.txt", microDVD)
+	writeData(t, src, "Movie.srt", subRip) // takes the name of Movie.txt
+	writeData(t, src, "Movie.fr.txt", microDVD)
+	writeData(t, src, "Movie.FR.srt", subRip) // the same name on a case-insensitive filesystem
+	writeData(t, src, "Movie.IT.txt", microDVD)
+	writeData(t, src, "Movie.it.srt", subRip)
+	writeData(t, src, "Subs/Polish.txt", mpl2)
+
+	got, _, err := Walk(Options{Source: src, Dest: t.TempDir(), Subtitles: &subconv.Converter{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := filepath.FromSlash
+	want := []string{
+		"Movie.mkv",
+		"  Movie.FR.srt .FR.srt",
+		"  Movie.de.TXT .de.srt (TMPlayer)",
+		"  Movie.en.txt .en.srt (SubRip)",
+		"  Movie.it.srt .it.srt",
+		"  Movie.pl.txt .pl.srt (MicroDVD)",
+		"  Movie.srt .srt",
+		"  " + j("Subs/Polish.txt") + " .Polish.srt (MPL2)",
+		"  ⚠ Movie.IT.txt: " + other + "Movie.it.srt",
+		"  ⚠ Movie.cs.txt: MicroDVD subtitles in a non-UTF-8 .txt file: convert it to .srt (Jellyfin does not read .txt subtitles)",
+		"  ⚠ Movie.fr.txt: " + other + "Movie.FR.srt",
+		"  ⚠ Movie.txt: " + other + "Movie.srt",
+	}
+	if g := rels(got); !slices.Equal(g, want) {
+		t.Fatalf("Walk =\n%s\nwant\n%s", strings.Join(g, "\n"), strings.Join(want, "\n"))
+	}
+
+	// Without ffmpeg, SubRip needs only the new extension.
+	got, _, err = Walk(Options{Source: src, Dest: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := rels(got); !slices.Contains(g, "  Movie.en.txt .en.srt (SubRip)") ||
+		!slices.Contains(g, "  ⚠ Movie.pl.txt: MicroDVD subtitles in a .txt file: install ffmpeg to convert it (Jellyfin does not read .txt subtitles)") {
+		t.Fatalf("Walk without ffmpeg =\n%s", strings.Join(g, "\n"))
+	}
+}
+
+func TestRunConvertsSubtitles(t *testing.T) {
+	conv := subconv.Find()
+	if conv == nil {
+		t.Skip("ffmpeg or ffprobe is not in PATH")
+	}
+	src, dst := t.TempDir(), t.TempDir()
+	// A video of 25 frames per second, for the MicroDVD subtitles.
+	cmd := exec.Command(conv.FFmpeg, "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=16x16:r=25:d=1", //nolint:gosec // the test's own ffmpeg
+		"-c:v", "ffv1", filepath.Join(src, "m.mkv"))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("ffmpeg: %v: %s", err, out)
+	}
+	const subRip = "1\n00:00:01,000 --> 00:00:02,000\nHello\n\n2\n00:00:03,000 --> 00:00:04,000\nWorld\n"
+	writeData(t, src, "m.pl.txt", "{25}{50}Witaj\n{75}{100}świecie\n")
+	writeData(t, src, "m.en.txt", subRip)
+	rows, _, err := Walk(Options{Source: src, Dest: dst, Subtitles: conv})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	p := NewPlan(Options{Source: src, Dest: dst, Subtitles: conv}, jellyfin.DefaultLayout, 1)
+	for _, r := range rows {
+		p.Handle(Found{Gen: 1, Row: r})
+	}
+	p.Handle(Identified{Gen: 1, Rel: "m.mkv", Result: ident.Result{Identity: movie("M", 2000, 1)}})
+	Run(context.Background(), &fsop.Applier{Mode: fsop.Move}, nil, p.Ops(), func(ApplyProgress) {}, func(d OpDone) {
+		if d.Err != nil {
+			t.Errorf("Run: %+v", d)
+		}
+	})
+
+	base := filepath.Join(dst, "Movies", "M (2000) [tmdbid-1]", "M (2000) [tmdbid-1]")
+	if got := string(mustRead(t, base+".pl.srt")); got != "1\n00:00:01,000 --> 00:00:02,000\nWitaj\n\n2\n00:00:03,000 --> 00:00:04,000\nświecie\n\n" {
+		t.Fatalf("converted subtitles = %q", got)
+	}
+	if got := string(mustRead(t, base+".en.srt")); got != subRip {
+		t.Fatalf("renamed subtitles = %q", got)
+	}
+	for _, name := range []string{"m.mkv", "m.pl.txt", "m.en.txt"} {
+		if _, err := os.Stat(filepath.Join(src, name)); err == nil {
+			t.Errorf("%s is still in the source", name)
+		}
+	}
 }
 
 func TestLooseSuffix(t *testing.T) {

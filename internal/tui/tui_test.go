@@ -293,7 +293,7 @@ func TestModelSubtitles(t *testing.T) {
 		"↳ " + filepath.FromSlash("Subs/2_English.srt"),
 		"↳ clip.2.English.srt",
 		"⚠ clip.txt",
-		"MicroDVD subtitles in a .txt file: convert it to .srt",
+		"MicroDVD subtitles in a .txt file: install ffmpeg to convert it",
 		", 1 warning ·",
 	} {
 		if !strings.Contains(v, want) {

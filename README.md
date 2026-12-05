@@ -14,7 +14,7 @@ jellybot uses only deterministic methods: file hashes, exact file sizes, embedde
 go install github.com/amwolff/jellybot/cmd/jellybot@latest
 ```
 
-For audio files without tags, also install `fpcalc` (Chromaprint), for example `apt install libchromaprint-tools` or `brew install chromaprint`. jellybot finds it in `PATH`.
+For audio files without tags, also install `fpcalc` (Chromaprint), for example `apt install libchromaprint-tools` or `brew install chromaprint`. To convert subtitles in `.txt` files, install `ffmpeg` (with `ffprobe`), for example `apt install ffmpeg` or `brew install ffmpeg`. jellybot finds them in `PATH`.
 
 ## Usage
 
@@ -109,7 +109,9 @@ AcoustID gives each match a score from 0 to 1. jellybot accepts a score of 0.9 o
   - Other album art: `logo`, `clearlogo`, `clearart`, `cdart`, `disc`, `banner`, `landscape`, and `thumb`, and the backdrops `fanart`, `background`, `art`, and `backdrop`, also numbered from 1 to 20 (`fanart-1`, `backdrop2`).
 
   It does not read other names, such as `front.jpg` or `back.jpg`, so jellybot leaves these in the source. jellybot also leaves the `extrafanart` directory (more backdrops) in the source. The images of a multi-disc album can be in the parent of its disc folders (`CD1`, `Disc 2`, …), unless a disc folder has a cover of its own. The images go only if all the tracks of the album folder go to one album; if not, or if the library has another file with the name, the images stay in the source with a warning. Without a cover, Jellyfin falls back to a cover embedded in a track and to TheAudioDB.
-- Jellyfin does not read subtitles in `.txt` files (MicroDVD, MPL2, TMPlayer, and others). jellybot leaves them in the source and shows a warning (⚠) below the row: convert them to `.srt`, then scan again. The apply prompt tells how many of these files stay in the source.
+- Jellyfin does not read subtitles in `.txt` files, so they become `.srt` files: `Movie.pl.txt` gives `.pl.srt`. SubRip subtitles only get the new extension. ffmpeg converts MicroDVD, MPL2, TMPlayer, and SubViewer subtitles to SubRip; for MicroDVD, which counts frames, it uses the frame rate of the video unless the first line gives one. A line without an end time (the last line of a TMPlayer file) lasts 5 seconds. In move mode, the `.txt` file goes away after the conversion; in copy mode, it stays.
+
+  jellybot leaves a `.txt` file in the source and shows a warning (⚠) below the row if ffmpeg is not installed, if the file is not UTF-8 (ffmpeg would leave out its lines with other characters), or if the `.srt` file would get the name of other subtitles of the video (`Movie.txt` next to `Movie.srt`). Convert these files yourself, then scan again. The apply prompt tells how many of these files stay in the source.
 
 ## Naming a file yourself
 
@@ -138,9 +140,10 @@ jellybot records the identity for the contents of the file. Thus, the file keeps
 
 ## Safety
 
-- The destination file is byte-identical to the source. A copy goes to a temporary file. jellybot then reads the copy again and compares SHA-256 hashes before it renames the copy into place.
+- The destination file is byte-identical to the source, except for converted subtitles. A copy goes to a temporary file. jellybot then reads the copy again and compares SHA-256 hashes before it renames the copy into place.
 - A move is a rename. Across filesystems, it is a verified copy, and jellybot removes the source only after the copy is in place.
 - A DVD goes as a whole. Its files go to a temporary folder next to the destination, and jellybot renames the folder into place when all the files are there. If a step fails, all the files of the DVD stay in the source.
+- ffmpeg writes converted subtitles to a temporary file, which jellybot renames into place. jellybot removes the `.txt` file only after that, and keeps it if ffmpeg reports an error.
 - jellybot never overwrites a file. If a different file is at the destination, the row shows a conflict.
 
 ## The database

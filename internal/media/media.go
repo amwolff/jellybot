@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"go.senan.xyz/taglib"
 )
@@ -180,6 +181,15 @@ func TextSubtitleFormat(path string) (string, error) {
 		}
 	}
 	return "", nil
+}
+
+// IsUTF8 reports whether the file at path is UTF-8 text.
+func IsUTF8(path string) (bool, error) {
+	b, err := os.ReadFile(path) //nolint:gosec // jellybot reads the files that it scans
+	if err != nil {
+		return false, fmt.Errorf("media: %w", err)
+	}
+	return utf8.Valid(b), nil
 }
 
 // IsVobSub reports whether the file at path is VobSub data: an MPEG

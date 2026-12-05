@@ -24,6 +24,7 @@ import (
 	"github.com/amwolff/jellybot/internal/provider/srrdb"
 	"github.com/amwolff/jellybot/internal/provider/tmdb"
 	"github.com/amwolff/jellybot/internal/store"
+	"github.com/amwolff/jellybot/internal/subconv"
 )
 
 // config holds the flags and arguments that both commands share.
@@ -173,8 +174,10 @@ func (c *config) open(log *slog.Logger) (*app, error) {
 	status["TMDB"] = mark(x.TMDB != nil)
 	status["AcoustID"] = mark(x.AcoustID != nil)
 	status["fpcalc"] = mark(x.FPCalc != "")
+	subtitles := subconv.Find()
+	status["ffmpeg"] = mark(subtitles != nil)
 	var parts []string
-	for _, name := range []string{"OpenSubtitles", "srrDB", "TMDB", "AcoustID", "fpcalc", "MusicBrainz"} {
+	for _, name := range []string{"OpenSubtitles", "srrDB", "TMDB", "AcoustID", "fpcalc", "MusicBrainz", "ffmpeg"} {
 		parts = append(parts, name+" "+status[name])
 	}
 
@@ -186,7 +189,7 @@ func (c *config) open(log *slog.Logger) (*app, error) {
 	return &app{
 		store:      s,
 		scanner:    &engine.Scanner{Identifier: x, Log: log},
-		opts:       engine.Options{Source: src, Dest: dst, Recursive: c.recursive, Jobs: c.jobs},
+		opts:       engine.Options{Source: src, Dest: dst, Recursive: c.recursive, Jobs: c.jobs, Subtitles: subtitles},
 		mode:       mode,
 		providers:  strings.Join(parts, "  "),
 		identifier: x,

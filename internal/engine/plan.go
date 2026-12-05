@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"github.com/amwolff/jellybot/internal/jellyfin"
 	"github.com/amwolff/jellybot/internal/media"
 	"github.com/amwolff/jellybot/internal/oshash"
+	"github.com/amwolff/jellybot/internal/subconv"
 )
 
 // State is the identification state of a row.
@@ -55,6 +57,10 @@ type Sidecar struct {
 	Rel    string
 	Suffix string
 	Size   int64
+	// Format is the format of the subtitles in a .txt file (see
+	// media.TextSubtitleFormat). The apply step converts them to SubRip,
+	// unless they are SubRip.
+	Format string
 }
 
 // AlbumImage is an image of an album, such as its cover (see
@@ -677,6 +683,9 @@ type Op struct {
 	// the operation copies or moves into the new directory Dst, as one
 	// unit: the parts of a DVD (see fsop.ApplyDir).
 	Files []string
+	// Convert, if set, writes the file Src in another format to the
+	// temporary file dst (see fsop.Applier.Convert).
+	Convert func(ctx context.Context, src, dst string) error
 }
 
 // Ops returns the operations for the included rows: each main file, then
@@ -692,23 +701,32 @@ func (p *Plan) Ops() []Op {
 		for _, part := range r.Parts {
 			files = append(files, filepath.Base(part.Rel))
 		}
+		video := filepath.Join(p.Opts.Dest, r.Dest)
 		ops = append(ops, Op{
 			Row:   r,
 			Rel:   r.Rel,
 			Src:   filepath.Join(p.Opts.Source, r.Rel),
-			Dst:   filepath.Join(p.Opts.Dest, r.Dest),
+			Dst:   video,
 			Size:  r.Size,
 			Files: files,
 		})
 		for _, sc := range r.Sidecars {
-			ops = append(ops, Op{
+			op := Op{
 				Row:     r,
 				Rel:     r.Rel,
 				Src:     filepath.Join(p.Opts.Source, sc.Rel),
 				Dst:     filepath.Join(p.Opts.Dest, jellyfin.SidecarPath(r.Dest, sc.Suffix)),
 				Size:    sc.Size,
 				Sidecar: true,
-			})
+			}
+			if conv := p.Opts.Subtitles; conv != nil && subconv.Converts(sc.Format) {
+				// The video is in place when its sidecars go.
+				format := sc.Format
+				op.Convert = func(ctx context.Context, src, dst string) error {
+					return conv.Convert(ctx, src, dst, format, video)
+				}
+			}
+			ops = append(ops, op)
 		}
 		for _, c := range r.Images {
 			if c.Dest == "" {

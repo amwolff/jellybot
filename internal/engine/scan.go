@@ -17,6 +17,7 @@ import (
 
 	"github.com/amwolff/jellybot/internal/ident"
 	"github.com/amwolff/jellybot/internal/media"
+	"github.com/amwolff/jellybot/internal/subconv"
 )
 
 // Options configure a scan.
@@ -26,6 +27,9 @@ type Options struct {
 	Dest      string
 	Recursive bool
 	Jobs      int
+	// Subtitles, if set, converts subtitles in .txt files to SubRip in the
+	// apply step.
+	Subtitles *subconv.Converter
 }
 
 // Event is a scan event. Gen is the generation of the scan; a plan ignores
@@ -485,22 +489,29 @@ func dirRows(opts Options, dir string, d *dirEntries) []Row {
 		return best, bestSuffix
 	}
 
-	// add gives the file at path to mains[i] as a sidecar with suffix, or
-	// as a warning if it holds subtitles in a .txt file.
+	// add gives the file at path to mains[i] as a sidecar with suffix. A
+	// .txt file must hold subtitles, which become .srt subtitles, or a
+	// warning if jellybot cannot convert them.
 	add := func(i int, path, suffix string, e fs.DirEntry) {
 		r := mains[i]
+		var format string
 		if isText(e.Name()) {
-			format, err := media.TextSubtitleFormat(path)
-			if err == nil && format != "" {
-				r.Warnings = append(r.Warnings, Warning{Rel: rel(path), Text: textSubtitleWarning(format)})
+			var err error
+			format, err = media.TextSubtitleFormat(path)
+			if err != nil || format == "" {
+				return
 			}
-			return
+			if text := textSubtitleProblem(path, format, opts.Subtitles != nil); text != "" {
+				r.Warnings = append(r.Warnings, Warning{Rel: rel(path), Text: text})
+				return
+			}
+			suffix = strings.TrimSuffix(suffix, filepath.Ext(suffix)) + ".srt"
 		}
 		info, err := e.Info()
 		if err != nil {
 			return
 		}
-		r.Sidecars = append(r.Sidecars, Sidecar{Rel: rel(path), Suffix: suffix, Size: info.Size()})
+		r.Sidecars = append(r.Sidecars, Sidecar{Rel: rel(path), Suffix: suffix, Size: info.Size(), Format: format})
 	}
 
 	// A sidecar goes with the main file whose base name it matches for the
@@ -549,6 +560,7 @@ func dirRows(opts Options, dir string, d *dirEntries) []Row {
 	rows := make([]Row, 0, len(mains))
 	for _, r := range mains {
 		checkVobSub(opts.Source, r)
+		checkTextNames(r)
 		slices.SortFunc(r.Sidecars, func(a, b Sidecar) int { return cmp.Compare(a.Rel, b.Rel) })
 		slices.SortFunc(r.Warnings, func(a, b Warning) int { return cmp.Compare(a.Rel, b.Rel) })
 		rows = append(rows, *r)
@@ -565,11 +577,45 @@ func isText(name string) bool {
 	return strings.EqualFold(filepath.Ext(name), ".txt")
 }
 
-func textSubtitleWarning(format string) string {
-	if format == "SubRip" {
-		return "SubRip subtitles in a .txt file: rename it to .srt (Jellyfin does not read .txt subtitles)"
+// textSubtitleProblem returns why the .txt file at path, which holds
+// subtitles in format, cannot become .srt subtitles, or "". SubRip needs
+// only the new extension; the other formats need ffmpeg (see subconv) and
+// UTF-8 text.
+func textSubtitleProblem(path, format string, canConvert bool) string {
+	const why = " (Jellyfin does not read .txt subtitles)"
+	switch {
+	case format == "SubRip":
+		return ""
+	case !subconv.Converts(format):
+		return format + " subtitles in a .txt file: convert it to .srt" + why
+	case !canConvert:
+		return format + " subtitles in a .txt file: install ffmpeg to convert it" + why
 	}
-	return format + " subtitles in a .txt file: convert it to .srt (Jellyfin does not read .txt subtitles)"
+	if ok, err := media.IsUTF8(path); err != nil || !ok {
+		return format + " subtitles in a non-UTF-8 .txt file: convert it to .srt" + why
+	}
+	return ""
+}
+
+// checkTextNames moves the subtitles of r from .txt files that would get
+// the name of other subtitles to its warnings: for example Movie.txt, if
+// Movie.srt is there too.
+func checkTextNames(r *Row) {
+	others := make(map[string]string) // lower-case suffix → source
+	for _, sc := range r.Sidecars {
+		if !isText(sc.Rel) {
+			others[strings.ToLower(sc.Suffix)] = sc.Rel
+		}
+	}
+	kept := r.Sidecars[:0]
+	for _, sc := range r.Sidecars {
+		if other, ok := others[strings.ToLower(sc.Suffix)]; ok && isText(sc.Rel) {
+			r.Warnings = append(r.Warnings, Warning{Rel: sc.Rel, Text: sc.Format + " subtitles in a .txt file; jellybot leaves it, because it would get the name of " + filepath.Base(other)})
+			continue
+		}
+		kept = append(kept, sc)
+	}
+	r.Sidecars = kept
 }
 
 // numberedName matches the names of the subtitle files in the Subs

@@ -1,6 +1,6 @@
 // Package fsop copies and moves files into the library. The destination is
-// always byte-identical to the source, and an existing file is never
-// overwritten.
+// byte-identical to the source, unless the caller converts the file (see
+// Applier.Convert), and an existing file is never overwritten.
 package fsop
 
 import (
@@ -229,6 +229,67 @@ func (a *Applier) ApplyDir(ctx context.Context, src, dst string, names []string)
 	return nil
 }
 
+// Convert writes dst with convert from the regular file at src, and then
+// removes src in move mode. convert gets the path of a new, empty
+// temporary file next to dst to write. Convert creates the directories of
+// dst that do not exist. If convert fails, src is as before, and dst does
+// not exist.
+func (a *Applier) Convert(ctx context.Context, src, dst string, convert func(ctx context.Context, src, dst string) error) (err error) {
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+
+	fi, err := os.Lstat(src)
+	if err != nil {
+		return err
+	}
+	if !fi.Mode().IsRegular() {
+		return fmt.Errorf("fsop: %s is not a regular file", src)
+	}
+
+	if err = a.mkdirs(filepath.Dir(dst)); err != nil {
+		return err
+	}
+	if err = mustNotExist(dst); err != nil {
+		return err
+	}
+
+	tmp, err := os.CreateTemp(filepath.Dir(dst), ".jellybot-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	placed := false
+	defer func() {
+		if err != nil && !placed {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if err = tmp.Close(); err != nil {
+		return err
+	}
+
+	a.progress(0, fi.Size())
+	if err = convert(ctx, src, tmpPath); err != nil {
+		return err
+	}
+	if err = a.overrideNew(tmpPath, fi.Mode().Perm()); err != nil {
+		return err
+	}
+	if err = mustNotExist(dst); err != nil {
+		return err
+	}
+	if err = a.doRename(tmpPath, dst); err != nil {
+		return err
+	}
+	placed = true
+	a.progress(fi.Size(), fi.Size())
+	if a.Mode == Move {
+		return os.Remove(src)
+	}
+	return nil
+}
+
 func mustNotExist(path string) error {
 	_, err := os.Lstat(path)
 	switch {
@@ -300,6 +361,20 @@ func (a *Applier) override(path string) error {
 	return nil
 }
 
+// overrideNew gives a new file the permissions perm of its source, and
+// applies the file overrides.
+func (a *Applier) overrideNew(path string, perm fs.FileMode) error {
+	if a.Owner.Set {
+		if err := os.Chown(path, a.Owner.UID, a.Owner.GID); err != nil {
+			return err
+		}
+	}
+	if a.Modes.HasFile {
+		perm = a.Modes.File
+	}
+	return os.Chmod(path, perm)
+}
+
 func (a *Applier) copy(ctx context.Context, src, dst string, fi fs.FileInfo) (err error) {
 	in, err := os.Open(src) //nolint:gosec // copying the files that the user selected is the purpose
 	if err != nil {
@@ -347,16 +422,7 @@ func (a *Applier) copy(ctx context.Context, src, dst string, fi fs.FileInfo) (er
 		return fmt.Errorf("%w: %s", ErrMismatch, src)
 	}
 
-	if a.Owner.Set {
-		if err := os.Chown(tmpPath, a.Owner.UID, a.Owner.GID); err != nil {
-			return err
-		}
-	}
-	mode := fi.Mode().Perm()
-	if a.Modes.HasFile {
-		mode = a.Modes.File
-	}
-	if err := os.Chmod(tmpPath, mode); err != nil {
+	if err := a.overrideNew(tmpPath, fi.Mode().Perm()); err != nil {
 		return err
 	}
 	if err := os.Chtimes(tmpPath, time.Time{}, fi.ModTime()); err != nil {
