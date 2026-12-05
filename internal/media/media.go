@@ -69,19 +69,45 @@ func IsSubtitle(name string) bool {
 
 // coverNames are the names, without the extension and in lower case, of the
 // images that Jellyfin reads as the cover of the album in their folder, and
-// imageExts are the image extensions that it reads (see its
-// LocalImageProvider).
+// artNames are those of the other images of the album that it reads there:
+// logos, clear art, disc art, banners, thumbs, and backdrops. imageExts are
+// the image extensions that it reads (see its LocalImageProvider).
 var (
 	coverNames = set("folder", "poster", "cover", "jacket", "default", "albumart")
-	imageExts  = set(".png", ".jpg", ".jpeg", ".webp", ".tbn", ".gif", ".svg")
+	artNames   = set("logo", "clearlogo", "clearart", "cdart", "disc", "banner", "landscape", "thumb",
+		"fanart", "background", "art", "backdrop")
+	imageExts = set(".png", ".jpg", ".jpeg", ".webp", ".tbn", ".gif", ".svg")
 )
 
+// numberedBackdrop matches the names of the further backdrops of an album,
+// such as fanart-1 and backdrop2. Jellyfin reads the numbers from 1 to 20,
+// in order, and stops at the third missing number in a row.
+var numberedBackdrop = regexp.MustCompile(`^(?:fanart-|background-|art-|backdrop)(?:[1-9]|1[0-9]|20)$`)
+
 // IsCover reports whether name is an image that Jellyfin reads as the cover
-// of the album in its folder, for example cover.jpg or Folder.PNG. Jellyfin
-// does not read other names, such as front.jpg.
+// of the album in its folder, for example cover.jpg or Folder.PNG.
 func IsCover(name string) bool {
+	base, ok := imageBase(name)
+	return ok && coverNames[base]
+}
+
+// IsAlbumImage reports whether name is an image that Jellyfin reads as an
+// image of the album in its folder: the cover (see IsCover), or other album
+// art such as fanart.jpg, fanart-1.jpg, or cdart.png. Jellyfin does not read
+// other names, such as front.jpg or back.jpg.
+func IsAlbumImage(name string) bool {
+	base, ok := imageBase(name)
+	return ok && (coverNames[base] || artNames[base] || numberedBackdrop.MatchString(base))
+}
+
+// imageBase returns name without its extension and in lower case, if the
+// extension is an image extension.
+func imageBase(name string) (string, bool) {
 	ext := filepath.Ext(name)
-	return imageExts[strings.ToLower(ext)] && coverNames[strings.ToLower(strings.TrimSuffix(name, ext))]
+	if !imageExts[strings.ToLower(ext)] {
+		return "", false
+	}
+	return strings.ToLower(strings.TrimSuffix(name, ext)), true
 }
 
 // SidecarSuffix reports whether name is a sidecar of the main file

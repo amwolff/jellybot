@@ -34,7 +34,7 @@ jellybot plan SOURCE DESTINATION   # dry run: print the plan, change nothing
 
 Unmatched files stay in `SOURCE`. To send one to `Unidentified/`, press `u` on its row. The file keeps its name and its path below `SOURCE`. With `--unidentified-flat`, it keeps only its name.
 
-Files that are not media files, sidecars, or covers (an `.nfo` file, for example) also stay in `SOURCE`. jellybot does not list them, but it tells how many the scan found: `12 other files` in the status line and in the summary of `jellybot plan`. Without `-r`, the scan finds only the files directly in `SOURCE`.
+Files that are not media files, sidecars, or album images (an `.nfo` file, for example) also stay in `SOURCE`. jellybot does not list them, but it tells how many the scan found: `12 other files` in the status line and in the summary of `jellybot plan`. Without `-r`, the scan finds only the files directly in `SOURCE`.
 
 ### Flags
 
@@ -102,7 +102,11 @@ AcoustID gives each match a score from 0 to 1. jellybot accepts a score of 0.9 o
 
 - Subtitles can also be in a `Subs`, `Sub`, `Subtitles`, or `Subtitle` directory (in any case) next to the video, one level down. A file there whose name starts with the name of the video goes with that video. If the directory is next to only one video, all its subtitle files go with that video, and the whole name becomes the suffix: `Subs/English.srt` gives `.English.srt`. A numbered name in the RARBG style gives a dot after the number, so that Jellyfin finds the language: `Subs/2_English.srt` gives `.2.English.srt`. A directory with media files in it is not a subtitle directory.
 - VobSub subtitles (`.idx` and `.sub`) go only as a pair with the same name. A `.sub` file that is text (MicroDVD) goes alone.
-- Album covers go with the tracks of their album, with their names: Jellyfin reads `folder`, `cover`, `poster`, `jacket`, `default`, and `albumart` (`.jpg`, `.png`, `.webp`, and others) in the album folder. It does not read other names, such as `front.jpg`, so jellybot leaves these in the source. The covers of a multi-disc album can be in the parent of its disc folders (`CD1`, `Disc 2`, …). The covers go only if all the tracks of the album folder go to one album; if not, or if the library has another file with the name, the covers stay in the source with a warning. Without covers, Jellyfin falls back to a cover embedded in a track and to TheAudioDB.
+- Album images go with the tracks of their album, with their names (`.jpg`, `.png`, `.webp`, and others). Jellyfin reads these names in the album folder:
+  - The cover: `folder`, `cover`, `poster`, `jacket`, `default`, or `albumart`.
+  - Other album art: `logo`, `clearlogo`, `clearart`, `cdart`, `disc`, `banner`, `landscape`, and `thumb`, and the backdrops `fanart`, `background`, `art`, and `backdrop`, also numbered from 1 to 20 (`fanart-1`, `backdrop2`).
+
+  It does not read other names, such as `front.jpg` or `back.jpg`, so jellybot leaves these in the source. jellybot also leaves the `extrafanart` directory (more backdrops) in the source. The images of a multi-disc album can be in the parent of its disc folders (`CD1`, `Disc 2`, …), unless a disc folder has a cover of its own. The images go only if all the tracks of the album folder go to one album; if not, or if the library has another file with the name, the images stay in the source with a warning. Without a cover, Jellyfin falls back to a cover embedded in a track and to TheAudioDB.
 - Jellyfin does not read subtitles in `.txt` files (MicroDVD, MPL2, TMPlayer, and others). jellybot leaves them in the source and shows a warning (⚠) below the row: convert them to `.srt`, then scan again. The apply prompt tells how many of these files stay in the source.
 
 ## Naming a file yourself

@@ -72,9 +72,27 @@ func TestIsCover(t *testing.T) {
 		"default.gif": true, "poster.tbn": true, "folder.svg": true,
 		"front.jpg": false, "AlbumArtSmall.jpg": false, "cover.txt": false, "cover": false,
 		"Cover (1).jpg": false, "cover.jpg.bak": false, "my cover.jpg": false,
+		"fanart.jpg": false, "cdart.png": false,
 	} {
 		if got := IsCover(name); got != want {
 			t.Errorf("IsCover(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
+
+func TestIsAlbumImage(t *testing.T) {
+	for name, want := range map[string]bool{
+		"cover.jpg": true, "Folder.PNG": true,
+		"logo.png": true, "clearlogo.png": true, "clearart.png": true, "cdart.png": true, "Disc.PNG": true,
+		"banner.jpg": true, "landscape.jpg": true, "thumb.jpg": true,
+		"fanart.jpg": true, "background.jpg": true, "art.jpg": true, "backdrop.jpg": true,
+		"fanart-1.jpg": true, "background-12.jpg": true, "art-20.webp": true, "Backdrop2.JPG": true,
+		"front.jpg": false, "back.jpg": false, "booklet.jpg": false, "discart.png": false, "fanart.txt": false,
+		"fanart1.jpg": false, "fanart-0.jpg": false, "fanart-01.jpg": false, "fanart-21.jpg": false,
+		"backdrop-1.jpg": false, "art-1-2.jpg": false, "my fanart.jpg": false,
+	} {
+		if got := IsAlbumImage(name); got != want {
+			t.Errorf("IsAlbumImage(%q) = %v, want %v", name, got, want)
 		}
 	}
 }

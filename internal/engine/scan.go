@@ -150,11 +150,11 @@ func (s *Scanner) identify(ctx context.Context, gen int, opts Options, r Row, em
 // path. It ignores hidden files and directories, and the destination if it
 // is inside the source. Sidecars are next to their main file, or in a
 // subtitle directory (see subtitleDirs) next to it. Each audio file also
-// gets the covers of its album (see albumCovers).
+// gets the images of its album (see albumImages).
 //
 // Walk also returns the other files in the directories that it lists,
 // sorted: the files that are not media files, and not the sidecars, the
-// covers, or the warnings of a media file. The apply step leaves them in
+// album images, or the warnings of a media file. The apply step leaves them in
 // the source.
 func Walk(opts Options) ([]Row, []string, error) {
 	dirs := make(map[string]*dirEntries)
@@ -216,13 +216,13 @@ func Walk(opts Options) ([]Row, []string, error) {
 
 	var rows []Row
 	for dir, d := range dirs {
-		var covers []Cover
+		var images []AlbumImage
 		if slices.ContainsFunc(d.files, isAudio) {
-			covers = albumCovers(opts.Source, dirs, dir)
+			images = albumImages(opts.Source, dirs, dir)
 		}
 		for _, r := range dirRows(opts, dir, d) {
 			if r.Kind == media.Audio {
-				r.AlbumCovers = covers
+				r.AlbumImages = images
 			}
 			rows = append(rows, r)
 		}
@@ -242,7 +242,7 @@ func otherFiles(root string, dirs map[string]*dirEntries, rows []Row) []string {
 		for _, w := range r.Warnings {
 			used[w.Rel] = true
 		}
-		for _, c := range r.AlbumCovers {
+		for _, c := range r.AlbumImages {
 			used[c.Rel] = true
 		}
 	}
@@ -270,31 +270,37 @@ func isSubtitleDir(name string) bool {
 	return subtitleDirs[strings.ToLower(name)]
 }
 
-// albumCovers returns the covers of the album of the audio files in dir:
-// the covers in dir or, if dir is a disc folder (see isDiscFolder) without
-// covers, those in its parent, if the parent has no audio files of its own.
-// Jellyfin reads the covers of a multi-disc album in its parent folder.
-func albumCovers(root string, dirs map[string]*dirEntries, dir string) []Cover {
-	covers := dirCovers(root, dir, dirs[dir])
-	if len(covers) > 0 || dir == root || !isDiscFolder(filepath.Base(dir)) {
-		return covers
+// albumImages returns the images of the album of the audio files in dir
+// (see media.IsAlbumImage): the images in dir or, if dir is a disc folder
+// (see isDiscFolder) without a cover, those in its parent, if the parent
+// has images and no audio files of its own. Jellyfin reads the images of a
+// multi-disc album in its parent folder.
+func albumImages(root string, dirs map[string]*dirEntries, dir string) []AlbumImage {
+	images := dirImages(root, dir, dirs[dir])
+	if slices.ContainsFunc(images, isCover) || dir == root || !isDiscFolder(filepath.Base(dir)) {
+		return images
 	}
 	parent := filepath.Dir(dir)
-	p := dirs[parent]
-	if p == nil || slices.ContainsFunc(p.files, isAudio) {
-		return nil
+	if p := dirs[parent]; p != nil && !slices.ContainsFunc(p.files, isAudio) {
+		if pi := dirImages(root, parent, p); len(pi) > 0 {
+			return pi
+		}
 	}
-	return dirCovers(root, parent, p)
+	return images
 }
 
-// dirCovers returns the covers among the files of dir.
-func dirCovers(root, dir string, d *dirEntries) []Cover {
+func isCover(i AlbumImage) bool {
+	return media.IsCover(filepath.Base(i.Rel))
+}
+
+// dirImages returns the album images among the files of dir.
+func dirImages(root, dir string, d *dirEntries) []AlbumImage {
 	if d == nil {
 		return nil
 	}
-	var out []Cover
+	var out []AlbumImage
 	for _, e := range d.files {
-		if hidden(e.Name()) || !e.Type().IsRegular() || !media.IsCover(e.Name()) {
+		if hidden(e.Name()) || !e.Type().IsRegular() || !media.IsAlbumImage(e.Name()) {
 			continue
 		}
 		info, err := e.Info()
@@ -306,7 +312,7 @@ func dirCovers(root, dir string, d *dirEntries) []Cover {
 		if err != nil {
 			continue
 		}
-		out = append(out, Cover{Rel: rel, Size: info.Size()})
+		out = append(out, AlbumImage{Rel: rel, Size: info.Size()})
 	}
 	return out
 }

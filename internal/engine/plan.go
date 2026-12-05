@@ -57,12 +57,13 @@ type Sidecar struct {
 	Size   int64
 }
 
-// Cover is an album cover image (see media.IsCover).
-type Cover struct {
+// AlbumImage is an image of an album, such as its cover (see
+// media.IsAlbumImage).
+type AlbumImage struct {
 	// Rel is relative to the source root.
 	Rel  string
 	Size int64
-	// Dest is relative to the destination root. It is empty if the cover
+	// Dest is relative to the destination root. It is empty if the image
 	// stays in the source, and then Note tells why.
 	Dest string
 	Note string
@@ -85,9 +86,9 @@ type Row struct {
 	Kind     media.Kind
 	Sidecars []Sidecar
 	Warnings []Warning
-	// AlbumCovers are the covers of the album of an audio file. Walk gives
-	// the same covers to each audio file of an album (see albumCovers).
-	AlbumCovers []Cover
+	// AlbumImages are the images of the album of an audio file. Walk gives
+	// the same images to each audio file of an album (see albumImages).
+	AlbumImages []AlbumImage
 
 	State  State
 	Stage  string
@@ -105,10 +106,10 @@ type Row struct {
 	Status Status
 	// Note explains StatusConflict and StatusNoName.
 	Note string
-	// Covers are the album covers that go with the row: Recompute gives
-	// the covers of an album to one row of the album that the apply step
+	// Images are the album images that go with the row: Recompute gives
+	// the images of an album to one row of the album that the apply step
 	// includes.
-	Covers []Cover
+	Images []AlbumImage
 
 	// Outcome of the apply step.
 	Applied  bool
@@ -205,8 +206,9 @@ type Plan struct {
 	Err    error
 
 	index map[string]*Row
-	// coverDisk holds the last disk check of each cover, by source path.
-	coverDisk map[string]diskCheck
+	// imageDisk holds the last disk check of each album image, by source
+	// path.
+	imageDisk map[string]diskCheck
 	// dirty means that an event changed the plan after the last
 	// Recompute.
 	dirty bool
@@ -214,7 +216,7 @@ type Plan struct {
 
 // NewPlan returns an empty plan for a scan of generation gen.
 func NewPlan(opts Options, layout jellyfin.Layout, gen int) *Plan {
-	return &Plan{Opts: opts, Layout: layout, Gen: gen, index: make(map[string]*Row), coverDisk: make(map[string]diskCheck)}
+	return &Plan{Opts: opts, Layout: layout, Gen: gen, index: make(map[string]*Row), imageDisk: make(map[string]diskCheck)}
 }
 
 // Row returns the row at rel, or nil.
@@ -314,7 +316,7 @@ func (p *Plan) Counts() Counts {
 			for _, sc := range r.Sidecars {
 				c.ReadyBytes += sc.Size
 			}
-			for _, cv := range r.Covers {
+			for _, cv := range r.Images {
 				if cv.Dest != "" {
 					c.ReadyBytes += cv.Size
 				}
@@ -331,11 +333,11 @@ func (p *Plan) Counts() Counts {
 	return c
 }
 
-// warnings returns the number of the warnings of r, with the covers that
-// stay in the source.
+// warnings returns the number of the warnings of r, with the album images
+// that stay in the source.
 func (r *Row) warnings() int {
 	n := len(r.Warnings)
-	for _, c := range r.Covers {
+	for _, c := range r.Images {
 		if c.Note != "" {
 			n++
 		}
@@ -397,47 +399,47 @@ func (p *Plan) Recompute() {
 		p.checkDisk(r)
 	}
 
-	p.placeCovers()
+	p.placeAlbumImages()
 }
 
-// placeCovers gives the covers of each album to the first row of the album
-// that the apply step includes. The covers go to the directory of the
+// placeAlbumImages gives the images of each album to the first row of the
+// album that the apply step includes. The images go to the directory of the
 // tracks, if all the tracks of the album that have a destination go to one
 // directory.
-func (p *Plan) placeCovers() {
+func (p *Plan) placeAlbumImages() {
 	type album struct {
-		covers []Cover
+		images []AlbumImage
 		rows   []*Row
 	}
 	var keys []string
 	albums := make(map[string]*album)
-	// A cover that went with an applied row is done.
+	// An image that went with an applied row is done.
 	done := make(map[string]bool)
 	for _, r := range p.Rows {
 		if r.Applied {
-			for _, c := range r.Covers {
+			for _, c := range r.Images {
 				if c.Dest != "" {
 					done[c.Rel] = true
 				}
 			}
 			continue
 		}
-		r.Covers = nil
-		if len(r.AlbumCovers) == 0 {
+		r.Images = nil
+		if len(r.AlbumImages) == 0 {
 			continue
 		}
-		// The covers of an album are in one directory.
-		key := filepath.Dir(r.AlbumCovers[0].Rel)
+		// The images of an album are in one directory.
+		key := filepath.Dir(r.AlbumImages[0].Rel)
 		a := albums[key]
 		if a == nil {
-			a = &album{covers: r.AlbumCovers}
+			a = &album{images: r.AlbumImages}
 			albums[key] = a
 			keys = append(keys, key)
 		}
 		a.rows = append(a.rows, r)
 	}
 
-	owners := make(map[string]string) // cover destination → cover source
+	owners := make(map[string]string) // image destination → image source
 	for _, key := range keys {
 		a := albums[key]
 		var carrier *Row
@@ -454,7 +456,7 @@ func (p *Plan) placeCovers() {
 		if carrier == nil {
 			continue
 		}
-		for _, c := range a.covers {
+		for _, c := range a.images {
 			if done[c.Rel] {
 				continue
 			}
@@ -466,7 +468,7 @@ func (p *Plan) placeCovers() {
 				c.Note = "same destination as " + other
 			default:
 				owners[dest] = c.Rel
-				switch status, note := p.checkCover(c, dest); status {
+				switch status, note := p.checkAlbumImage(c, dest); status {
 				case StatusReady:
 					c.Dest = dest
 				case StatusConflict:
@@ -476,7 +478,7 @@ func (p *Plan) placeCovers() {
 					continue
 				}
 			}
-			carrier.Covers = append(carrier.Covers, c)
+			carrier.Images = append(carrier.Images, c)
 		}
 	}
 }
@@ -497,24 +499,25 @@ func (p *Plan) InvalidateDisk() {
 	for _, r := range p.Rows {
 		r.diskDest = ""
 	}
-	clear(p.coverDisk)
+	clear(p.imageDisk)
 }
 
-// diskCheck is the last disk check of a cover, for the destination dest.
+// diskCheck is the last disk check of an album image, for the destination
+// dest.
 type diskCheck struct {
 	dest   string
 	status Status
 	note   string
 }
 
-// checkCover compares the destination dest of the cover c with the files
-// on disk. It examines the disk only when the destination changed.
-func (p *Plan) checkCover(c Cover, dest string) (Status, string) {
-	if d, ok := p.coverDisk[c.Rel]; ok && d.dest == dest {
+// checkAlbumImage compares the destination dest of the album image c with
+// the files on disk. It examines the disk only when the destination changed.
+func (p *Plan) checkAlbumImage(c AlbumImage, dest string) (Status, string) {
+	if d, ok := p.imageDisk[c.Rel]; ok && d.dest == dest {
 		return d.status, d.note
 	}
 	status, note := p.examine(c.Rel, c.Size, dest)
-	p.coverDisk[c.Rel] = diskCheck{dest: dest, status: status, note: note}
+	p.imageDisk[c.Rel] = diskCheck{dest: dest, status: status, note: note}
 	return status, note
 }
 
@@ -604,12 +607,12 @@ type Op struct {
 	// Src and Dst are absolute.
 	Src, Dst string
 	Size     int64
-	// Sidecar is true for a sidecar or a cover of Row.
+	// Sidecar is true for a sidecar or an album image of Row.
 	Sidecar bool
 }
 
 // Ops returns the operations for the included rows: each main file, then
-// its sidecars and its covers.
+// its sidecars and its album images.
 func (p *Plan) Ops() []Op {
 	p.Sync()
 	var ops []Op
@@ -634,7 +637,7 @@ func (p *Plan) Ops() []Op {
 				Sidecar: true,
 			})
 		}
-		for _, c := range r.Covers {
+		for _, c := range r.Images {
 			if c.Dest == "" {
 				continue
 			}
@@ -676,7 +679,7 @@ func (p *Plan) WriteText(w io.Writer) error {
 				return err
 			}
 		}
-		for _, cv := range r.Covers {
+		for _, cv := range r.Images {
 			line := fmt.Sprintf("    ↳ %s → %s\n", cv.Rel, cv.Dest)
 			if cv.Note != "" {
 				line = fmt.Sprintf("    ⚠ %s: %s\n", cv.Rel, cv.Note)
@@ -694,9 +697,9 @@ func (p *Plan) WriteText(w io.Writer) error {
 	var line string
 	switch {
 	case c.Others == 1:
-		line = "1 other file (not a media file, a sidecar, or a cover) stays in the source\n"
+		line = "1 other file (not a media file, a sidecar, or an album image) stays in the source\n"
 	case c.Others > 1:
-		line = fmt.Sprintf("%d other files (not media files, sidecars, or covers) stay in the source\n", c.Others)
+		line = fmt.Sprintf("%d other files (not media files, sidecars, or album images) stay in the source\n", c.Others)
 	}
 	_, err := io.WriteString(w, line)
 	return err
