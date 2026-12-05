@@ -69,6 +69,13 @@ type AlbumImage struct {
 	Note string
 }
 
+// Part is a file of a DVD row (see media.DVD).
+type Part struct {
+	// Rel is relative to the source root.
+	Rel  string
+	Size int64
+}
+
 // Warning is about a file that seems to belong with a row, but that the
 // apply step leaves in the source, for example subtitles in a .txt file.
 type Warning struct {
@@ -77,15 +84,18 @@ type Warning struct {
 	Text string
 }
 
-// Row is one media file and its plan.
+// Row is one media file and its plan, or one DVD: its VIDEO_TS folder.
 type Row struct {
-	// Rel is relative to the source root.
+	// Rel is relative to the source root. Size is the size of the file, or
+	// the size of all the parts of a DVD.
 	Rel      string
 	Size     int64
 	ModTime  time.Time
 	Kind     media.Kind
 	Sidecars []Sidecar
 	Warnings []Warning
+	// Parts are the files of a DVD, in its VIDEO_TS folder.
+	Parts []Part
 	// AlbumImages are the images of the album of an audio file. Walk gives
 	// the same images to each audio file of an album (see albumImages).
 	AlbumImages []AlbumImage
@@ -353,24 +363,29 @@ func (p *Plan) Recompute() {
 			continue
 		}
 		r.Dest, r.Status, r.Note = "", StatusNone, ""
+		var dest string
+		var err error
 		switch id := r.Identity(); {
+		case id != nil && r.Kind == media.DVD:
+			dest, err = p.Layout.DVDPath(*id, filepath.Base(r.Rel))
 		case id != nil:
 			var suffixes []string
 			for _, sc := range r.Sidecars {
 				suffixes = append(suffixes, sc.Suffix)
 			}
-			dest, err := p.Layout.Path(*id, filepath.Ext(r.Rel), suffixes...)
-			if err != nil {
-				r.Status, r.Note = StatusNoName, err.Error()
-				continue
-			}
-			r.Dest = dest
+			dest, err = p.Layout.Path(*id, filepath.Ext(r.Rel), suffixes...)
+		case r.State == StateUnmatched && r.Unidentified && r.Kind == media.DVD:
+			dest = p.Layout.UnidentifiedDVDPath(r.Rel)
 		case r.State == StateUnmatched && r.Unidentified:
-			r.Dest = p.Layout.UnidentifiedPath(r.Rel)
+			dest = p.Layout.UnidentifiedPath(r.Rel)
 		default:
 			continue
 		}
-		r.Status = StatusReady
+		if err != nil {
+			r.Status, r.Note = StatusNoName, err.Error()
+			continue
+		}
+		r.Dest, r.Status = dest, StatusReady
 	}
 
 	// Two rows (or sidecars) must not have the same destination.
@@ -391,6 +406,7 @@ func (p *Plan) Recompute() {
 			owners[d] = r
 		}
 	}
+	p.checkDVDFolders()
 
 	for _, r := range p.Rows {
 		if r.Applied || r.Status != StatusReady {
@@ -400,6 +416,27 @@ func (p *Plan) Recompute() {
 	}
 
 	p.placeAlbumImages()
+}
+
+// checkDVDFolders makes sure that no other row goes to the folder of a DVD:
+// Jellyfin plays a folder with a VIDEO_TS folder in it as the DVD, and does
+// not see the other videos in it.
+func (p *Plan) checkDVDFolders() {
+	dvds := make(map[string]*Row) // the folder of a VIDEO_TS folder → its row
+	for _, r := range p.Rows {
+		if r.Kind == media.DVD && !r.Skip && !r.Applied && r.Status == StatusReady {
+			dvds[filepath.Dir(r.Dest)] = r
+		}
+	}
+	for _, r := range p.Rows {
+		if r.Kind == media.DVD || r.Skip || r.Applied || r.Status != StatusReady {
+			continue
+		}
+		if d := dvds[filepath.Dir(r.Dest)]; d != nil {
+			d.Status, d.Note = StatusConflict, "same folder as "+r.Rel
+			r.Status, r.Note = StatusConflict, "same folder as the DVD "+d.Rel
+		}
+	}
 }
 
 // placeAlbumImages gives the images of each album to the first row of the
@@ -533,6 +570,10 @@ func (p *Plan) checkDisk(r *Row) {
 }
 
 func (p *Plan) examineDisk(r *Row) {
+	if r.Kind == media.DVD {
+		r.Status, r.Note = p.examineDVD(r)
+		return
+	}
 	r.Status, r.Note = p.examine(r.Rel, r.Size, r.Dest)
 	if r.Status != StatusReady {
 		return
@@ -544,6 +585,29 @@ func (p *Plan) examineDisk(r *Row) {
 			return
 		}
 	}
+}
+
+// examineDVD compares the parts of the DVD r with the files in its
+// destination folder. It returns StatusReady if the folder does not exist.
+func (p *Plan) examineDVD(r *Row) (Status, string) {
+	src := filepath.Join(p.Opts.Source, r.Rel)
+	dst := filepath.Join(p.Opts.Dest, r.Dest)
+	if src == dst {
+		return StatusInPlace, ""
+	}
+	_, err := os.Lstat(dst)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return StatusReady, ""
+	case err != nil:
+		return StatusConflict, err.Error()
+	}
+	for _, part := range r.Parts {
+		if status, _ := p.examine(part.Rel, part.Size, filepath.Join(r.Dest, filepath.Base(part.Rel))); status != StatusPresent {
+			return StatusConflict, "a different folder is at " + r.Dest
+		}
+	}
+	return StatusPresent, ""
 }
 
 // examine compares the source file at rel (of size bytes) with its
@@ -609,6 +673,10 @@ type Op struct {
 	Size     int64
 	// Sidecar is true for a sidecar or an album image of Row.
 	Sidecar bool
+	// Files, if set, are the names of the files in the directory Src that
+	// the operation copies or moves into the new directory Dst, as one
+	// unit: the parts of a DVD (see fsop.ApplyDir).
+	Files []string
 }
 
 // Ops returns the operations for the included rows: each main file, then
@@ -620,12 +688,17 @@ func (p *Plan) Ops() []Op {
 		if !r.Included() {
 			continue
 		}
+		var files []string
+		for _, part := range r.Parts {
+			files = append(files, filepath.Base(part.Rel))
+		}
 		ops = append(ops, Op{
-			Row:  r,
-			Rel:  r.Rel,
-			Src:  filepath.Join(p.Opts.Source, r.Rel),
-			Dst:  filepath.Join(p.Opts.Dest, r.Dest),
-			Size: r.Size,
+			Row:   r,
+			Rel:   r.Rel,
+			Src:   filepath.Join(p.Opts.Source, r.Rel),
+			Dst:   filepath.Join(p.Opts.Dest, r.Dest),
+			Size:  r.Size,
+			Files: files,
 		})
 		for _, sc := range r.Sidecars {
 			ops = append(ops, Op{

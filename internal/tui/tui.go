@@ -537,7 +537,11 @@ func (m *Model) render() string {
 		if m.mode == fsop.Move {
 			verb = "Move"
 		}
-		prompt := fmt.Sprintf("%s %d files (%s) to %s?", verb, c.Ready, engine.HumanBytes(c.ReadyBytes), m.plan.Opts.Dest)
+		files := fmt.Sprintf("%d files", c.Ready)
+		if c.Ready == 1 {
+			files = "1 file"
+		}
+		prompt := fmt.Sprintf("%s %s (%s) to %s?", verb, files, engine.HumanBytes(c.ReadyBytes), m.plan.Opts.Dest)
 		switch {
 		case c.ReadyWarnings == 1:
 			prompt += " 1 file with ⚠ stays in the source."

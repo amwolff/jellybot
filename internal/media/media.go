@@ -30,6 +30,9 @@ const (
 	Video
 	Audio
 	Sidecar
+	// DVD is a VIDEO_TS folder: the files of a DVD, which Jellyfin plays as
+	// one video. Classify does not return it.
+	DVD
 )
 
 func set(exts ...string) map[string]bool {

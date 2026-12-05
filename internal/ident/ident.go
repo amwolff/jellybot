@@ -107,6 +107,8 @@ func (x *Identifier) Identify(ctx context.Context, f File, progress func(stage s
 		return x.video(ctx, f, progress)
 	case media.Audio:
 		return x.audio(ctx, f, progress)
+	case media.DVD:
+		return x.dvd(ctx, f, progress)
 	}
 	return Result{Reason: "not a media file"}, nil
 }

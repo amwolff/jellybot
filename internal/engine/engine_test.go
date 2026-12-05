@@ -65,6 +65,9 @@ func rels(rows []Row) []string {
 		for _, c := range r.AlbumImages {
 			out = append(out, "  image "+c.Rel)
 		}
+		for _, part := range r.Parts {
+			out = append(out, "  part "+part.Rel)
+		}
 	}
 	return out
 }
@@ -305,6 +308,57 @@ func TestWalkAlbumImages(t *testing.T) {
 	if g := rels(got); !slices.Equal(g, []string{"01.flac", "  image cover.jpg"}) {
 		t.Fatalf("Walk of a disc folder = %q", g)
 	}
+}
+
+func TestWalkDVD(t *testing.T) {
+	src := t.TempDir()
+	write(t, src, "movie.mkv", 10)
+	write(t, src, "tmdb:603/VIDEO_TS/VIDEO_TS.IFO", 10)
+	write(t, src, "tmdb:603/VIDEO_TS/VTS_01_1.VOB", 20)
+	write(t, src, "tmdb:603/VIDEO_TS/.hidden", 10)
+	write(t, src, "tmdb:603/movie.nfo", 10)
+	write(t, src, "deeper/tmdb:604/video_ts/vts_01_1.vob", 30)
+	// Without a .vob file, Jellyfin does not play it.
+	write(t, src, "NoVob/VIDEO_TS/VIDEO_TS.IFO", 10)
+	// The folder of a DVD must be below the source root.
+	write(t, src, "VIDEO_TS/VTS_01_1.VOB", 10)
+
+	got, others, err := Walk(Options{Source: src, Recursive: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := filepath.Join
+	want := []string{
+		j("deeper", "tmdb:604", "video_ts"),
+		"  part " + j("deeper", "tmdb:604", "video_ts", "vts_01_1.vob"),
+		"movie.mkv",
+		j("tmdb:603", "VIDEO_TS"),
+		"  part " + j("tmdb:603", "VIDEO_TS", "VIDEO_TS.IFO"),
+		"  part " + j("tmdb:603", "VIDEO_TS", "VTS_01_1.VOB"),
+	}
+	if g := rels(got); !slices.Equal(g, want) {
+		t.Fatalf("Walk =\n%s\nwant\n%s", strings.Join(g, "\n"), strings.Join(want, "\n"))
+	}
+	if r := got[2]; r.Kind != media.DVD || r.Size != 30 || r.Choice != -1 {
+		t.Fatalf("DVD row = %+v", r)
+	}
+	checkOthers(t, others, "NoVob/VIDEO_TS/VIDEO_TS.IFO", "VIDEO_TS/VTS_01_1.VOB", "tmdb:603/movie.nfo")
+
+	// Without recursion, Walk finds the DVDs whose folders are in the source.
+	got, others, err = Walk(Options{Source: src})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = []string{
+		"movie.mkv",
+		j("tmdb:603", "VIDEO_TS"),
+		"  part " + j("tmdb:603", "VIDEO_TS", "VIDEO_TS.IFO"),
+		"  part " + j("tmdb:603", "VIDEO_TS", "VTS_01_1.VOB"),
+	}
+	if g := rels(got); !slices.Equal(g, want) {
+		t.Fatalf("Walk without recursion =\n%s\nwant\n%s", strings.Join(g, "\n"), strings.Join(want, "\n"))
+	}
+	checkOthers(t, others)
 }
 
 func TestIsDiscFolder(t *testing.T) {
@@ -766,6 +820,99 @@ func TestPlanDisk(t *testing.T) {
 	p.Recompute()
 	if r := p.Row("different.mkv"); r.Status != StatusReady {
 		t.Fatalf("different = %v %q", r.Status, r.Note)
+	}
+}
+
+func dvd(t *testing.T, src, rel string) Row {
+	t.Helper()
+	r := Row{Rel: rel, Kind: media.DVD}
+	for i, name := range []string{"VIDEO_TS.IFO", "VTS_01_1.VOB"} {
+		part := Part{Rel: filepath.Join(rel, name), Size: int64(100 * (i + 1))}
+		write(t, src, part.Rel, int(part.Size))
+		r.Parts = append(r.Parts, part)
+		r.Size += part.Size
+	}
+	return r
+}
+
+func TestPlanDVD(t *testing.T) {
+	src, dst := t.TempDir(), t.TempDir()
+	write(t, src, "matrix.mkv", 10)
+	p := newPlan(t, src, dst,
+		dvd(t, src, "tmdb:603/VIDEO_TS"),
+		dvd(t, src, "tmdb:604/VIDEO_TS"),
+		dvd(t, src, filepath.Join("sub", "unknown", "VIDEO_TS")),
+		dvd(t, src, "episode/VIDEO_TS"),
+		Row{Rel: "matrix.mkv", Size: 10},
+	)
+	p.Handle(Identified{Gen: 1, Rel: "tmdb:603/VIDEO_TS", Result: ident.Result{Identity: movie("The Matrix", 1999, 603)}})
+	p.Handle(Identified{Gen: 1, Rel: "tmdb:604/VIDEO_TS", Result: ident.Result{Identity: movie("The Matrix Reloaded", 2003, 604)}})
+	p.Handle(Identified{Gen: 1, Rel: filepath.Join("sub", "unknown", "VIDEO_TS"), Result: ident.Result{Reason: "no name"}})
+	p.Handle(Identified{Gen: 1, Rel: "episode/VIDEO_TS", Result: ident.Result{Identity: &ident.Identity{
+		Kind: ident.KindEpisode, Title: "Breaking Bad", Year: 2008, TMDBID: 1396, Season: 1, Episode: 1}}})
+	// A video of the same movie goes to the folder of the DVD, where
+	// Jellyfin would not see it.
+	p.Handle(Identified{Gen: 1, Rel: "matrix.mkv", Result: ident.Result{Identity: movie("The Matrix", 1999, 603)}})
+	p.Row(filepath.Join("sub", "unknown", "VIDEO_TS")).Unidentified = true
+	p.Recompute()
+
+	reloaded := filepath.FromSlash("Movies/The Matrix Reloaded (2003) [tmdbid-604]/VIDEO_TS")
+	for rel, want := range map[string]string{
+		"tmdb:603/VIDEO_TS": "⚠ conflict: same folder as matrix.mkv",
+		"matrix.mkv":        "⚠ conflict: same folder as the DVD tmdb:603/VIDEO_TS",
+		"tmdb:604/VIDEO_TS": reloaded,
+		filepath.Join("sub", "unknown", "VIDEO_TS"): "→ " + filepath.FromSlash("Unidentified/sub/unknown/VIDEO_TS"),
+		"episode/VIDEO_TS":                          "✗ cannot rename: a DVD can only be a movie",
+	} {
+		if got := p.Row(rel).Text(); got != want {
+			t.Errorf("%s → %q, want %q", rel, got, want)
+		}
+	}
+
+	// A flat unidentified DVD keeps the name of its folder.
+	p.Layout.FlatUnidentified = true
+	p.Recompute()
+	if got, want := p.Row(filepath.Join("sub", "unknown", "VIDEO_TS")).Dest, filepath.FromSlash("Unidentified/unknown/VIDEO_TS"); got != want {
+		t.Errorf("flat unidentified DVD → %q, want %q", got, want)
+	}
+
+	// A DVD is one operation, with the names of its parts.
+	p.Row("matrix.mkv").Skip = true
+	p.Row(filepath.Join("sub", "unknown", "VIDEO_TS")).Skip = true
+	p.Recompute()
+	ops := p.Ops()
+	if len(ops) != 2 || ops[0].Size != 300 || !slices.Equal(ops[0].Files, []string{"VIDEO_TS.IFO", "VTS_01_1.VOB"}) ||
+		ops[0].Dst != filepath.Join(dst, filepath.FromSlash("Movies/The Matrix (1999) [tmdbid-603]/VIDEO_TS")) {
+		t.Fatalf("ops = %+v", ops)
+	}
+	if c := p.Counts(); c.Ready != 2 || c.ReadyBytes != 600 {
+		t.Fatalf("Counts = %+v", c)
+	}
+	Run(context.Background(), &fsop.Applier{Mode: fsop.Copy}, nil, ops, func(ApplyProgress) {}, func(d OpDone) {
+		if d.Err != nil {
+			t.Fatalf("Run: %+v", d)
+		}
+		p.Applied(d)
+	})
+	if r := p.Row("tmdb:604/VIDEO_TS"); !r.Applied || r.Text() != "✓ "+reloaded {
+		t.Fatalf("applied DVD = %q", r.Text())
+	}
+	for _, name := range []string{"VIDEO_TS.IFO", "VTS_01_1.VOB"} {
+		if !bytes.Equal(mustRead(t, filepath.Join(dst, reloaded, name)), mustRead(t, filepath.Join(src, "tmdb:604", "VIDEO_TS", name))) {
+			t.Fatalf("%s differs", name)
+		}
+	}
+
+	// The library has the DVD now, and another DVD where the next goes.
+	p = newPlan(t, src, dst, dvd(t, src, "tmdb:604/VIDEO_TS"), dvd(t, src, "other/VIDEO_TS"))
+	p.Handle(Identified{Gen: 1, Rel: "tmdb:604/VIDEO_TS", Result: ident.Result{Identity: movie("The Matrix Reloaded", 2003, 604)}})
+	writeData(t, dst, filepath.FromSlash("Movies/Alien (1979) [tmdbid-348]/VIDEO_TS/VTS_01_1.VOB"), "another DVD")
+	p.Handle(Identified{Gen: 1, Rel: "other/VIDEO_TS", Result: ident.Result{Identity: movie("Alien", 1979, 348)}})
+	if got := p.Row("tmdb:604/VIDEO_TS").Text(); got != "= already in library: "+reloaded {
+		t.Errorf("present DVD → %q", got)
+	}
+	if got, want := p.Row("other/VIDEO_TS").Text(), "⚠ conflict: a different folder is at "+filepath.FromSlash("Movies/Alien (1979) [tmdbid-348]/VIDEO_TS"); got != want {
+		t.Errorf("other DVD → %q, want %q", got, want)
 	}
 }
 

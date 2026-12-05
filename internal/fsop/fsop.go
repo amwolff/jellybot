@@ -115,6 +115,120 @@ func (a *Applier) Apply(ctx context.Context, src, dst string) error {
 	return os.Remove(src)
 }
 
+// ApplyDir copies or moves the regular files names of the directory src
+// into the new directory dst, as one unit: if it fails, the files are in
+// src as before, and dst does not exist. It creates the directories of dst
+// that do not exist. Progress receives the progress of all the files.
+func (a *Applier) ApplyDir(ctx context.Context, src, dst string, names []string) (err error) {
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+
+	infos := make([]fs.FileInfo, len(names))
+	var size int64
+	for i, name := range names {
+		fi, lerr := os.Lstat(filepath.Join(src, name))
+		if lerr != nil {
+			return lerr
+		}
+		if !fi.Mode().IsRegular() {
+			return fmt.Errorf("fsop: %s is not a regular file", filepath.Join(src, name))
+		}
+		infos[i], size = fi, size+fi.Size()
+	}
+
+	parent := filepath.Dir(dst)
+	if err = a.mkdirs(parent); err != nil {
+		return err
+	}
+	if err = mustNotExist(dst); err != nil {
+		return err
+	}
+
+	// The files go to a temporary directory, which becomes dst when all of
+	// them are there.
+	tmp, err := os.MkdirTemp(parent, ".jellybot-*")
+	if err != nil {
+		return err
+	}
+	var renamed []string // the files that a failure must move back to src
+	placed := false
+	defer func() {
+		if err == nil || placed {
+			return
+		}
+		for _, name := range renamed {
+			if rerr := a.doRename(filepath.Join(tmp, name), filepath.Join(src, name)); rerr != nil {
+				// tmp still holds a file of the source: keep it.
+				err = errors.Join(err, rerr)
+				return
+			}
+		}
+		if rerr := os.RemoveAll(tmp); rerr != nil {
+			err = errors.Join(err, rerr)
+		}
+	}()
+	// Jellyfin usually runs as another user, who must read the library.
+	if err = os.Chmod(tmp, 0o755); err != nil { //nolint:gosec // see above
+		return err
+	}
+	if err = a.overrideDir(tmp); err != nil {
+		return err
+	}
+
+	copied := a.Mode == Copy
+	if !copied {
+		for _, name := range names {
+			if err = ctx.Err(); err != nil {
+				return err
+			}
+			rerr := a.doRename(filepath.Join(src, name), filepath.Join(tmp, name))
+			if rerr != nil && errors.Is(rerr, syscall.EXDEV) {
+				// A different filesystem: copy, then remove the source.
+				copied = true
+				break
+			}
+			if rerr != nil {
+				return rerr
+			}
+			renamed = append(renamed, name)
+			if err = a.override(filepath.Join(tmp, name)); err != nil {
+				return err
+			}
+		}
+		if !copied {
+			a.progress(size, size)
+		}
+	}
+	if copied {
+		var base int64
+		for i, name := range names {
+			sub := *a
+			sub.Progress = func(done, _ int64) { a.progress(base+done, 2*size) }
+			if err = sub.copy(ctx, filepath.Join(src, name), filepath.Join(tmp, name), infos[i]); err != nil {
+				return err
+			}
+			base += 2 * infos[i].Size()
+		}
+	}
+
+	if err = mustNotExist(dst); err != nil {
+		return err
+	}
+	if err = a.doRename(tmp, dst); err != nil {
+		return err
+	}
+	placed = true
+	if copied && a.Mode == Move {
+		for _, name := range names {
+			if err = os.Remove(filepath.Join(src, name)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func mustNotExist(path string) error {
 	_, err := os.Lstat(path)
 	switch {
@@ -153,16 +267,22 @@ func (a *Applier) mkdirs(dir string) error {
 			}
 			return err
 		}
-		if a.Owner.Set {
-			if err := os.Chown(d, a.Owner.UID, a.Owner.GID); err != nil {
-				return err
-			}
+		if err := a.overrideDir(d); err != nil {
+			return err
 		}
-		if a.Modes.HasDir {
-			if err := os.Chmod(d, a.Modes.Dir); err != nil {
-				return err
-			}
+	}
+	return nil
+}
+
+// overrideDir applies the directory overrides to a new directory.
+func (a *Applier) overrideDir(dir string) error {
+	if a.Owner.Set {
+		if err := os.Chown(dir, a.Owner.UID, a.Owner.GID); err != nil {
+			return err
 		}
+	}
+	if a.Modes.HasDir {
+		return os.Chmod(dir, a.Modes.Dir)
 	}
 	return nil
 }

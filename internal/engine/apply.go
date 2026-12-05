@@ -54,9 +54,14 @@ func Run(ctx context.Context, a *fsop.Applier, s *store.Store, ops []Op, progres
 
 		applier := *a
 		applier.Progress = func(done, total int64) { report(op, done, total) }
-		err := applier.Apply(ctx, op.Src, op.Dst)
-		if err == nil && s != nil {
-			err = recordApplied(s, op.Src, op.Dst)
+		var err error
+		if op.Files != nil {
+			err = applier.ApplyDir(ctx, op.Src, op.Dst, op.Files)
+		} else {
+			err = applier.Apply(ctx, op.Src, op.Dst)
+			if err == nil && s != nil {
+				err = recordApplied(s, op.Src, op.Dst)
+			}
 		}
 		if err != nil && !op.Sidecar {
 			failed[op.Rel] = true

@@ -222,3 +222,28 @@ func TestLayoutValidate(t *testing.T) {
 		t.Errorf("Validate rejected a nested directory: %v", err)
 	}
 }
+
+func TestDVDPath(t *testing.T) {
+	matrix := ident.Identity{Kind: ident.KindMovie, Title: "The Matrix", Year: 1999, TMDBID: 603}
+	got, err := DefaultLayout.DVDPath(matrix, "video_ts")
+	if want := filepath.FromSlash("Movies/The Matrix (1999) [tmdbid-603]/video_ts"); err != nil || got != want {
+		t.Fatalf("DVDPath = %q, %v; want %q", got, err, want)
+	}
+	pilot := ident.Identity{Kind: ident.KindEpisode, Title: "Breaking Bad", Year: 2008, TMDBID: 1396, Season: 1, Episode: 1}
+	long := ident.Identity{Kind: ident.KindMovie, Title: strings.Repeat("x", 300), TMDBID: 1}
+	for _, id := range []ident.Identity{pilot, long, {Kind: ident.KindMovie}} {
+		if got, err := DefaultLayout.DVDPath(id, "VIDEO_TS"); err == nil {
+			t.Errorf("DVDPath(%+v) = %q, want an error", id, got)
+		}
+	}
+
+	rel := filepath.FromSlash("sub/tmdb:603/VIDEO_TS")
+	if got, want := DefaultLayout.UnidentifiedDVDPath(rel), filepath.FromSlash("Unidentified/sub/tmdb:603/VIDEO_TS"); got != want {
+		t.Fatalf("UnidentifiedDVDPath = %q, want %q", got, want)
+	}
+	flat := DefaultLayout
+	flat.FlatUnidentified = true
+	if got, want := flat.UnidentifiedDVDPath(rel), filepath.FromSlash("Unidentified/tmdb:603/VIDEO_TS"); got != want {
+		t.Fatalf("flat UnidentifiedDVDPath = %q, want %q", got, want)
+	}
+}

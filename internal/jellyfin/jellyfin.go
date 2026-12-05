@@ -124,6 +124,31 @@ func (l Layout) UnidentifiedPath(rel string) string {
 	return filepath.Join(l.Unidentified, rel)
 }
 
+// DVDPath returns the destination path of the VIDEO_TS folder name of a DVD
+// with identity id, relative to the destination root: the folder of the
+// movie holds it. A DVD can only be a movie.
+func (l Layout) DVDPath(id ident.Identity, name string) (string, error) {
+	if id.Kind != ident.KindMovie {
+		return "", errors.New("a DVD can only be a movie")
+	}
+	base, err := videoBase(id)
+	if err != nil {
+		return "", err
+	}
+	if len(base) > MaxName {
+		return "", tooLong("a folder name", len(base))
+	}
+	return filepath.Join(l.Movies, base, name), nil
+}
+
+// UnidentifiedDVDPath returns the destination path of the VIDEO_TS folder of
+// an unidentified DVD that is at rel relative to the source root. The folder
+// that holds it keeps its name, as an unidentified file does (see
+// UnidentifiedPath).
+func (l Layout) UnidentifiedDVDPath(rel string) string {
+	return filepath.Join(l.UnidentifiedPath(filepath.Dir(rel)), filepath.Base(rel))
+}
+
 // SidecarPath returns the destination path of a sidecar file, given the
 // destination path of its main file and the sidecar suffix (for example
 // ".en.forced.srt").

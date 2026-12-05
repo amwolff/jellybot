@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -55,12 +56,15 @@ func assertFile(t *testing.T, path string, data []byte, mtime time.Time, perm fs
 
 func assertNoTemp(t *testing.T, dir string) {
 	t.Helper()
-	matches, err := filepath.Glob(filepath.Join(dir, ".jellybot-*"))
-	if err != nil {
+	// Not filepath.Glob: the brackets of "[tmdbid-603]" are a pattern.
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		t.Fatal(err)
 	}
-	if len(matches) > 0 {
-		t.Fatalf("temporary files remain: %v", matches)
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".jellybot-") {
+			t.Fatalf("a temporary file remains: %s", e.Name())
+		}
 	}
 }
 
@@ -328,5 +332,231 @@ func TestMoveRollsBackWhenOverrideFails(t *testing.T) {
 	assertFile(t, src, data, mtime, 0o640)
 	if _, err := os.Stat(dst); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("destination exists: %v", err)
+	}
+}
+
+// writeDVD writes a VIDEO_TS directory with the files names, and a hidden
+// file that is not one of them.
+func writeDVD(t *testing.T, root string, names ...string) (string, map[string][]byte, time.Time) {
+	t.Helper()
+	dir := filepath.Join(root, "tmdb:603", "VIDEO_TS")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	mtime := time.Date(2014, 5, 6, 7, 8, 9, 0, time.UTC)
+	files := make(map[string][]byte)
+	for i, name := range names {
+		data := bytes.Repeat([]byte{byte('a' + i)}, 1000*(i+1))
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, data, 0o640); err != nil { //nolint:gosec // as in writeSource
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, time.Time{}, mtime); err != nil {
+			t.Fatal(err)
+		}
+		files[name] = data
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".hidden"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir, files, mtime
+}
+
+func dvdDst(root string) string {
+	return filepath.Join(root, "Movies", "The Matrix (1999) [tmdbid-603]", "VIDEO_TS")
+}
+
+var dvdNames = []string{"VIDEO_TS.IFO", "VTS_01_1.VOB", "VTS_01_2.VOB"}
+
+func assertDir(t *testing.T, dir string, files map[string][]byte, mtime time.Time, perm fs.FileMode) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != len(files) {
+		t.Fatalf("%s has %d entries, want %d", dir, len(entries), len(files))
+	}
+	for name, data := range files {
+		assertFile(t, filepath.Join(dir, name), data, mtime, perm)
+	}
+}
+
+func assertGone(t *testing.T, paths ...string) {
+	t.Helper()
+	for _, p := range paths {
+		if _, err := os.Lstat(p); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("%s exists: %v", p, err)
+		}
+	}
+}
+
+func TestApplyDir(t *testing.T) {
+	for _, mode := range []Mode{Copy, Move} {
+		t.Run(mode.String(), func(t *testing.T) {
+			root := t.TempDir()
+			src, files, mtime := writeDVD(t, root, dvdNames...)
+			dst := dvdDst(root)
+
+			var last, total int64
+			a := &Applier{Mode: mode, Progress: func(d, tt int64) { last, total = d, tt }}
+			if err := a.ApplyDir(context.Background(), src, dst, dvdNames); err != nil {
+				t.Fatal(err)
+			}
+			assertDir(t, dst, files, mtime, 0o640)
+			if fi, err := os.Stat(dst); err != nil || fi.Mode().Perm() != 0o755 {
+				t.Fatalf("dst = %v, %v; want mode 0755", fi, err)
+			}
+			assertNoTemp(t, filepath.Dir(dst))
+			want := int64(6000)
+			for name, data := range files {
+				if mode == Copy {
+					assertFile(t, filepath.Join(src, name), data, mtime, 0o640)
+				} else {
+					assertGone(t, filepath.Join(src, name))
+				}
+			}
+			if mode == Copy {
+				want *= 2
+			}
+			// A file that is not one of the names stays.
+			if _, err := os.Stat(filepath.Join(src, ".hidden")); err != nil {
+				t.Fatal(err)
+			}
+			if last != want || total != want {
+				t.Fatalf("progress = %d/%d, want %d", last, total, want)
+			}
+		})
+	}
+}
+
+func TestApplyDirMoveAcrossFilesystems(t *testing.T) {
+	root := t.TempDir()
+	src, files, mtime := writeDVD(t, root, dvdNames...)
+	dst := dvdDst(root)
+
+	a := &Applier{Mode: Move}
+	a.rename = func(oldpath, newpath string) error {
+		if filepath.Dir(oldpath) == src {
+			return &os.LinkError{Op: "rename", Old: oldpath, New: newpath, Err: syscall.EXDEV}
+		}
+		return os.Rename(oldpath, newpath)
+	}
+	if err := a.ApplyDir(context.Background(), src, dst, dvdNames); err != nil {
+		t.Fatal(err)
+	}
+	assertDir(t, dst, files, mtime, 0o640)
+	assertNoTemp(t, filepath.Dir(dst))
+	for name := range files {
+		assertGone(t, filepath.Join(src, name))
+	}
+}
+
+// TestApplyDirFailure checks that a failure leaves the source as it was,
+// and nothing at the destination.
+func TestApplyDirFailure(t *testing.T) {
+	boom := errors.New("boom")
+	for _, tt := range []struct {
+		name  string
+		mode  Mode
+		setup func(a *Applier, src, dst string, cancel context.CancelFunc)
+		want  error
+	}{
+		{"copy differs", Copy, func(a *Applier, _, _ string, _ context.CancelFunc) {
+			n := 0
+			a.beforeVerify = func(tmpPath string) {
+				if n++; n == 2 {
+					_ = os.WriteFile(tmpPath, []byte("x"), 0o600)
+				}
+			}
+		}, ErrMismatch},
+		{"rename fails", Move, func(a *Applier, src, _ string, _ context.CancelFunc) {
+			a.rename = func(oldpath, newpath string) error {
+				if oldpath == filepath.Join(src, "VTS_01_1.VOB") {
+					return boom
+				}
+				return os.Rename(oldpath, newpath)
+			}
+		}, boom},
+		{"final rename fails", Move, func(a *Applier, _, dst string, _ context.CancelFunc) {
+			a.rename = func(oldpath, newpath string) error {
+				if newpath == dst {
+					return boom
+				}
+				return os.Rename(oldpath, newpath)
+			}
+		}, boom},
+		{"copy across filesystems fails", Move, func(a *Applier, src, _ string, _ context.CancelFunc) {
+			a.rename = func(oldpath, newpath string) error {
+				if filepath.Dir(oldpath) == src {
+					return &os.LinkError{Op: "rename", Old: oldpath, New: newpath, Err: syscall.EXDEV}
+				}
+				return os.Rename(oldpath, newpath)
+			}
+			a.beforeVerify = func(tmpPath string) { _ = os.WriteFile(tmpPath, []byte("x"), 0o600) }
+		}, ErrMismatch},
+		{"destination exists", Copy, func(_ *Applier, _, dst string, _ context.CancelFunc) {
+			if err := os.MkdirAll(dst, 0o750); err != nil {
+				t.Fatal(err)
+			}
+		}, ErrExists},
+		{"canceled", Move, func(a *Applier, src, _ string, cancel context.CancelFunc) {
+			a.rename = func(oldpath, newpath string) error {
+				if oldpath == filepath.Join(src, "VIDEO_TS.IFO") {
+					cancel()
+				}
+				return os.Rename(oldpath, newpath)
+			}
+		}, context.Canceled},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			src, files, mtime := writeDVD(t, root, dvdNames...)
+			dst := dvdDst(root)
+			a := &Applier{Mode: tt.mode}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			tt.setup(a, src, dst, cancel)
+
+			err := a.ApplyDir(ctx, src, dst, dvdNames)
+			if !errors.Is(err, tt.want) {
+				t.Fatalf("ApplyDir = %v, want %v", err, tt.want)
+			}
+			for name, data := range files {
+				assertFile(t, filepath.Join(src, name), data, mtime, 0o640)
+			}
+			if tt.want != ErrExists {
+				assertGone(t, dst)
+			}
+			assertNoTemp(t, filepath.Dir(dst))
+		})
+	}
+}
+
+func TestApplyDirOverrides(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix modes and owners")
+	}
+	modes, err := ParseModes("D0750,F0604")
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := Owner{UID: os.Getuid(), GID: os.Getgid(), Set: true}
+	for _, mode := range []Mode{Copy, Move} {
+		t.Run(mode.String(), func(t *testing.T) {
+			root := t.TempDir()
+			src, files, mtime := writeDVD(t, root, dvdNames...)
+			dst := dvdDst(root)
+			a := &Applier{Mode: mode, Modes: modes, Owner: owner}
+			if err := a.ApplyDir(context.Background(), src, dst, dvdNames); err != nil {
+				t.Fatal(err)
+			}
+			assertDir(t, dst, files, mtime, 0o604)
+			for _, d := range []string{filepath.Dir(dst), dst} {
+				if fi, err := os.Stat(d); err != nil || fi.Mode().Perm() != 0o750 {
+					t.Fatalf("%s = %v, %v; want mode 0750", d, fi, err)
+				}
+			}
+		})
 	}
 }

@@ -167,6 +167,32 @@ func (x *Identifier) videoOverride(ctx context.Context, o override, res Result, 
 	return res, nil
 }
 
+// dvd identifies the DVD whose VIDEO_TS folder is at f.Path from the name of
+// the folder that holds it, which must be of the form "<provider>:<ID>": no
+// provider knows the contents of a DVD folder.
+func (x *Identifier) dvd(ctx context.Context, f File, progress func(string)) (Result, error) {
+	o, ok, err := parseOverride(filepath.Base(filepath.Dir(f.Path)))
+	switch {
+	case !ok:
+		return Result{Reason: "name the folder of a DVD tmdb:<ID> or imdb:<tt ID>"}, nil
+	case err != nil:
+		return Result{Reason: "the folder name is " + err.Error()}, nil
+	case o.hasEpisode || o.provider == providerMusicBrainz:
+		return Result{Reason: "a DVD can only be a movie"}, nil
+	case x.TMDB == nil:
+		return Result{Reason: "no TMDB key (TMDB gives the names of videos)"}, nil
+	}
+	res, err := x.videoOverride(ctx, o, Result{}, progress)
+	switch {
+	case err != nil || res.Identity == nil:
+		return res, err
+	case res.Identity.Kind != KindMovie:
+		return Result{Reason: o.id + " is an episode; a DVD can only be a movie"}, nil
+	}
+	res.Identity.Detail = "folder name " + o.String()
+	return res, nil
+}
+
 // audioOverride identifies an audio file from its name, which gives a
 // recording, or from the name of the nearest directory above it that gives a
 // release. ok is false if neither name is an override.

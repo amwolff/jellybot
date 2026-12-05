@@ -152,12 +152,18 @@ func (s *Scanner) identify(ctx context.Context, gen int, opts Options, r Row, em
 // subtitle directory (see subtitleDirs) next to it. Each audio file also
 // gets the images of its album (see albumImages).
 //
+// A VIDEO_TS folder with a .vob file in it is a DVD: one row of the kind
+// media.DVD, with its files as the parts (see dvdRow). The folder that holds
+// it must be below the source root. Without opts.Recursive, Walk finds the
+// DVDs whose folders are directly in the source root.
+//
 // Walk also returns the other files in the directories that it lists,
 // sorted: the files that are not media files, and not the sidecars, the
-// album images, or the warnings of a media file. The apply step leaves them in
-// the source.
+// album images, or the warnings of a media file, or the parts of a DVD. The
+// apply step leaves them in the source.
 func Walk(opts Options) ([]Row, []string, error) {
 	dirs := make(map[string]*dirEntries)
+	var rows []Row
 	get := func(dir string) *dirEntries {
 		d := dirs[dir]
 		if d == nil {
@@ -205,17 +211,30 @@ func Walk(opts Options) ([]Row, []string, error) {
 		}
 		root := get(opts.Source)
 		for _, e := range entries {
+			path := filepath.Join(opts.Source, e.Name())
 			switch {
 			case !e.IsDir():
 				root.files = append(root.files, e)
-			case isSubtitleDir(e.Name()) && filepath.Join(opts.Source, e.Name()) != opts.Dest:
+			case hidden(e.Name()) || path == opts.Dest:
+			case isSubtitleDir(e.Name()):
 				root.subtitleDirs = append(root.subtitleDirs, e.Name())
+			default:
+				if dir, files := videoTS(path); dir != "" {
+					if r, ok := dvdRow(opts.Source, dir, files); ok {
+						rows = append(rows, r)
+					}
+				}
 			}
 		}
 	}
 
-	var rows []Row
 	for dir, d := range dirs {
+		if isVideoTS(filepath.Base(dir)) && dir != opts.Source && filepath.Dir(dir) != opts.Source {
+			if r, ok := dvdRow(opts.Source, dir, d.files); ok {
+				rows = append(rows, r)
+				continue
+			}
+		}
 		var images []AlbumImage
 		if slices.ContainsFunc(d.files, isAudio) {
 			images = albumImages(opts.Source, dirs, dir)
@@ -245,6 +264,9 @@ func otherFiles(root string, dirs map[string]*dirEntries, rows []Row) []string {
 		for _, c := range r.AlbumImages {
 			used[c.Rel] = true
 		}
+		for _, part := range r.Parts {
+			used[part.Rel] = true
+		}
 	}
 	var out []string
 	for dir, d := range dirs {
@@ -268,6 +290,57 @@ var subtitleDirs = map[string]bool{"sub": true, "subs": true, "subtitle": true, 
 
 func isSubtitleDir(name string) bool {
 	return subtitleDirs[strings.ToLower(name)]
+}
+
+func isVideoTS(name string) bool {
+	return strings.EqualFold(name, "VIDEO_TS")
+}
+
+// videoTS returns the path and the entries of the VIDEO_TS folder in dir, or
+// "" if dir has none.
+func videoTS(dir string) (string, []fs.DirEntry) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", nil
+	}
+	for _, e := range entries {
+		if e.IsDir() && isVideoTS(e.Name()) {
+			path := filepath.Join(dir, e.Name())
+			files, err := os.ReadDir(path)
+			if err != nil {
+				return "", nil
+			}
+			return path, files
+		}
+	}
+	return "", nil
+}
+
+// dvdRow returns the row of the DVD whose VIDEO_TS folder is at dir, with
+// the entries of the folder as its parts. ok is false if the folder has no
+// .vob file: Jellyfin then does not play it as a DVD.
+func dvdRow(root, dir string, entries []fs.DirEntry) (r Row, ok bool) {
+	rel, err := filepath.Rel(root, dir)
+	if err != nil {
+		return Row{}, false
+	}
+	r = Row{Rel: rel, Kind: media.DVD, Choice: -1}
+	for _, e := range entries {
+		if hidden(e.Name()) || !e.Type().IsRegular() {
+			continue
+		}
+		info, ierr := e.Info()
+		if ierr != nil {
+			continue
+		}
+		ok = ok || strings.EqualFold(filepath.Ext(e.Name()), ".vob")
+		r.Parts = append(r.Parts, Part{Rel: filepath.Join(rel, e.Name()), Size: info.Size()})
+		r.Size += info.Size()
+		if info.ModTime().After(r.ModTime) {
+			r.ModTime = info.ModTime()
+		}
+	}
+	return r, ok
 }
 
 // albumImages returns the images of the album of the audio files in dir

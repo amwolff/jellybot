@@ -302,7 +302,7 @@ func TestModelSubtitles(t *testing.T) {
 	}
 
 	h.press("a")
-	if v = h.view(); !strings.Contains(v, "Copy 1 files") || !strings.Contains(v, "1 file with ⚠ stays in the source. y/n") {
+	if v = h.view(); !strings.Contains(v, "Copy 1 file (") || !strings.Contains(v, "1 file with ⚠ stays in the source. y/n") {
 		t.Fatalf("confirmation:\n%s", v)
 	}
 	h.press("n")

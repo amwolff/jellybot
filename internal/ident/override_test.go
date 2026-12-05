@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/amwolff/jellybot/internal/media"
 )
 
 const (
@@ -115,6 +117,47 @@ func TestVideoOverride(t *testing.T) {
 	res, err := x.Identify(context.Background(), testFile(t, t.TempDir(), "tmdb:603.mkv", 1, 1000), nil)
 	if err != nil || res.Identity == nil || res.Identity.TMDBID != 603 {
 		t.Fatalf("small file = %+v, %v", res, err)
+	}
+}
+
+func TestDVD(t *testing.T) {
+	x, api := setup(t)
+	api.routes["/tmdb/find/tt0959621"] = `{"movie_results":[],"tv_results":[],
+		"tv_episode_results":[{"id":62085,"show_id":1396,"season_number":1,"episode_number":1}]}`
+	dvd := func(folder string) File {
+		return File{Path: filepath.Join(t.TempDir(), folder, "VIDEO_TS"), Kind: media.DVD}
+	}
+
+	for _, folder := range []string{"tmdb:603", "IMDb:tt0133093"} {
+		res, err := x.Identify(context.Background(), dvd(folder), nil)
+		if err != nil || res.Identity == nil {
+			t.Fatalf("%s: Identify = %+v, %v", folder, res, err)
+		}
+		if id := res.Identity; id.Kind != KindMovie || id.TMDBID != 603 || id.Title != "The Matrix" ||
+			id.Source != SourceName || id.Detail != "folder name "+strings.ToLower(folder) {
+			t.Errorf("%s: identity = %+v", folder, *id)
+		}
+	}
+	for folder, reason := range map[string]string{
+		"The Matrix":            "name the folder of a DVD tmdb:<ID> or imdb:<tt ID>",
+		"tmdb:abc":              "the folder name is not tmdb:<ID> or tmdb:<ID>:s<season>e<episode>",
+		"tmdb:1396:s01e01":      "a DVD can only be a movie",
+		"musicbrainz:" + mbRec1: "a DVD can only be a movie",
+		"imdb:tt0959621":        "tt0959621 is an episode; a DVD can only be a movie",
+		"tmdb:999":              "TMDB has no movie 999",
+	} {
+		res, err := x.Identify(context.Background(), dvd(folder), nil)
+		if err != nil || res.Identity != nil || res.Reason != reason {
+			t.Errorf("%s: Identify = %+v, %v; want the reason %q", folder, res, err, reason)
+		}
+	}
+	if n := api.count("/os/") + api.count("/srr/"); n != 0 {
+		t.Errorf("%d hash lookups for DVDs", n)
+	}
+
+	x.TMDB = nil
+	if res, _ := x.Identify(context.Background(), dvd("tmdb:603"), nil); res.Reason != "no TMDB key (TMDB gives the names of videos)" {
+		t.Errorf("without TMDB: %+v", res)
 	}
 }
 

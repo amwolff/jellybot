@@ -92,6 +92,8 @@ srrDB and MusicBrainz do not need keys.
 
 **Ambiguous videos:** users link subtitles to movies by hand, so OpenSubtitles can link one hash to more than one movie or episode. jellybot then shows each candidate with the number of subtitles that link it, the most-linked first. With `--imdb-cross-check`, jellybot also drops each candidate whose TMDB record has another IMDb ID than OpenSubtitles gives (a sign of a wrong link). If one candidate is left, it is the identity. If the check would drop all of them, it keeps them all. For a series, the check costs one more TMDB request.
 
+**DVDs:** a `VIDEO_TS` folder with `.vob` files in it is a DVD, which Jellyfin plays as one video. jellybot copies or moves the folder as a whole into the folder of the movie, for example `Movies/The Matrix (1999) [tmdbid-603]/VIDEO_TS/`. No provider knows the contents of a DVD, so the folder that holds `VIDEO_TS` must have the name of the movie in the form `tmdb:603` or `imdb:tt0133093` (see [Naming a file yourself](#naming-a-file-yourself)). A DVD can only be a movie, and no other file can go to its folder. Without `-r`, jellybot finds the DVDs whose folders are directly in `SOURCE`. `SOURCE` itself cannot be the folder of a DVD. jellybot does not read Blu-ray folders (`BDMV`) or disc images (`.iso`).
+
 **Audio:**
 1. Embedded tags (artist, album, and title) give the path directly.
 2. Without tags, `fpcalc` makes a fingerprint, AcoustID finds the recording, and MusicBrainz gives the release.
@@ -120,6 +122,7 @@ If jellybot cannot identify a file but you know what it is, give the file the na
 | `imdb:tt0133093.mkv` | The movie or the episode with this IMDb ID. |
 | `imdb:tt0903747:s01e02.mkv` | Season 1, episode 2 of the series with this IMDb ID. |
 | `musicbrainz:<recording MBID>.flac` | The MusicBrainz recording. |
+| `tmdb:603/VIDEO_TS/` | A DVD of the movie with the TMDB ID 603: the name goes on the folder that holds `VIDEO_TS`. |
 
 The IDs are in the page addresses of the providers, for example `themoviedb.org/movie/603`, `imdb.com/title/tt0133093`, and `musicbrainz.org/recording/<MBID>`.
 
@@ -137,6 +140,7 @@ jellybot records the identity for the contents of the file. Thus, the file keeps
 
 - The destination file is byte-identical to the source. A copy goes to a temporary file. jellybot then reads the copy again and compares SHA-256 hashes before it renames the copy into place.
 - A move is a rename. Across filesystems, it is a verified copy, and jellybot removes the source only after the copy is in place.
+- A DVD goes as a whole. Its files go to a temporary folder next to the destination, and jellybot renames the folder into place when all the files are there. If a step fails, all the files of the DVD stay in the source.
 - jellybot never overwrites a file. If a different file is at the destination, the row shows a conflict.
 
 ## The database
