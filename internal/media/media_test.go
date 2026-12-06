@@ -16,6 +16,9 @@ func TestClassify(t *testing.T) {
 	tests := map[string]Kind{
 		"the other movie with Mace Windu.mkv": Video,
 		"EP1.MP4":                             Video,
+		"clip.flv":                            Video,
+		"old.RMVB":                            Video,
+		"recording.dvr-ms":                    Video,
 		"song.flac":                           Audio,
 		"song.M4A":                            Audio,
 		"movie.en.forced.srt":                 Sidecar,
