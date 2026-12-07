@@ -1,5 +1,5 @@
-// Package acoustid looks up Chromaprint fingerprints with the AcoustID web
-// service.
+// Package acoustid looks up Chromaprint fingerprints with the AcoustID
+// web service.
 //
 // AcoustID data is licensed under CC BY-SA 3.0.
 package acoustid
@@ -60,8 +60,8 @@ type lookupResponse struct {
 	} `json:"results"`
 }
 
-// Lookup returns the matches for a fingerprint of an audio file with the
-// given duration in seconds, best match first.
+// Lookup returns the matches for a fingerprint of an audio file with
+// the given duration in seconds, best match first.
 func (c *Client) Lookup(ctx context.Context, fingerprint string, duration int) ([]Result, error) {
 	sum := sha256.Sum256([]byte(fingerprint))
 	form := url.Values{

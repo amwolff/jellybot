@@ -10,8 +10,8 @@ import (
 	"testing"
 )
 
-// reference computes the hash with arbitrary-precision arithmetic over the
-// whole buffer, independently of the chunked implementation.
+// reference computes the hash with arbitrary-precision arithmetic over
+// the whole buffer, independently of the chunked implementation.
 func reference(data []byte) Hash {
 	sum := new(big.Int).SetInt64(int64(len(data)))
 	add := func(chunk []byte) {
@@ -54,7 +54,8 @@ func TestCompute(t *testing.T) {
 		want Hash
 	}{
 		{name: "zeros", data: make([]byte, 1<<20), want: Hash(1 << 20)},
-		// Each 0xFF word is 2^64-1, which subtracts one per word: 2*8192 words.
+		// Each 0xFF word is 2^64-1, which subtracts one per word:
+		// 2*8192 words.
 		{name: "ones", data: bytes.Repeat([]byte{0xFF}, 1<<20), want: Hash(1<<20 - 2*chunkSize/8)},
 		{name: "exactly 128 KiB", data: random(MinSize), want: 0},
 		{name: "overlap-free odd size", data: random(MinSize + 13), want: 0},

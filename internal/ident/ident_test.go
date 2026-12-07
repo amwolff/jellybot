@@ -182,8 +182,7 @@ func TestVideoOpenSubtitlesMovie(t *testing.T) {
 		t.Fatalf("stages = %v", stages)
 	}
 
-	// The second identification uses the recorded identity, not
-	// OpenSubtitles.
+	// The second identification uses the recorded identity, not OpenSubtitles.
 	before := api.count("/os/")
 	res, err = x.Identify(context.Background(), f, nil)
 	if err != nil || res.Identity == nil || res.Identity.TMDBID != 603 {
@@ -221,8 +220,8 @@ func TestVideoOpenSubtitlesEpisode(t *testing.T) {
 func TestVideoAmbiguous(t *testing.T) {
 	x, api := setup(t)
 	f := testFile(t, t.TempDir(), "which one.mkv", 3, 300_000)
-	// Two subtitles link the file to The Matrix Reloaded, which then goes
-	// first.
+	// Two subtitles link the file to The Matrix Reloaded, which then
+	// goes first.
 	api.routes["/os/subtitles?"+hashOf(t, f)] = osBody(featureMatrix, featureReloaded, featureReloaded)
 
 	res, err := x.Identify(context.Background(), f, nil)
@@ -470,8 +469,8 @@ func writeWAV(t *testing.T, path string) File {
 	return writeWAVOf(t, path, 10, 0)
 }
 
-// writeWAVOf writes 8 kHz mono PCM of the given length. The samples depend
-// on seed, so that files of the same length have different hashes.
+// writeWAVOf writes 8 kHz mono PCM of the given length. The samples
+// depend on seed, so that files of the same length have different hashes.
 func writeWAVOf(t *testing.T, path string, seconds int, seed byte) File {
 	t.Helper()
 	const rate = 8000

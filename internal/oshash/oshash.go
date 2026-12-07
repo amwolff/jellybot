@@ -1,5 +1,5 @@
-// Package oshash computes the OpenSubtitles hash of a file: the file size
-// plus the little-endian uint64 sums of its first and last 64 KiB.
+// Package oshash computes the OpenSubtitles hash of a file: the file
+// size plus the little-endian uint64 sums of its first and last 64 KiB.
 package oshash
 
 import (

@@ -26,8 +26,8 @@ type Track struct {
 	Number   string
 	Position int
 	Title    string
-	// RecordingID and Length are set only in the result of Release. A zero
-	// Length means that MusicBrainz does not know it.
+	// RecordingID and Length are set only in the result of Release. A
+	// zero Length means that MusicBrainz does not know it.
 	RecordingID string
 	Length      time.Duration
 }
@@ -36,8 +36,8 @@ type Track struct {
 type Medium struct {
 	Position   int
 	TrackCount int
-	// Tracks holds all tracks in the result of Release, and only the tracks
-	// of the looked-up recording in the result of Recording.
+	// Tracks holds all tracks in the result of Release, and only the
+	// tracks of the looked-up recording in the result of Recording.
 	Tracks []Track
 }
 
@@ -173,8 +173,8 @@ type mediaCountResponse struct {
 	} `json:"media"`
 }
 
-// MediumCount returns the number of media (discs) of the release with MBID
-// id.
+// MediumCount returns the number of media (discs) of the release with
+// MBID id.
 func (c *Client) MediumCount(ctx context.Context, id string) (int, error) {
 	var rr mediaCountResponse
 	ok, err := c.get(ctx, "release:"+id, "/release/"+url.PathEscape(id), "media", &rr)
@@ -205,8 +205,8 @@ type releaseResponse struct {
 	} `json:"media"`
 }
 
-// Release returns the release with MBID id and all its tracks. PrimaryType
-// and SecondaryTypes stay empty.
+// Release returns the release with MBID id and all its tracks.
+// PrimaryType and SecondaryTypes stay empty.
 func (c *Client) Release(ctx context.Context, id string) (Release, bool, error) {
 	var rr releaseResponse
 	ok, err := c.get(ctx, "release-tracks:"+id, "/release/"+url.PathEscape(id), "recordings artist-credits", &rr)

@@ -74,8 +74,8 @@ func TestRecording(t *testing.T) {
 		t.Fatalf("MediumCount = %d, %v", n, err)
 	}
 
-	// The cached response of MediumCount has no tracks, so Release must not
-	// use it.
+	// The cached response of MediumCount has no tracks, so Release must
+	// not use it.
 	if n, err = c.MediumCount(ctx, "b84ee12a-09ef-421b-82de-0441a926375b"); err != nil || n != 1 {
 		t.Fatalf("MediumCount = %d, %v", n, err)
 	}

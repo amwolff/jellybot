@@ -153,8 +153,8 @@ func TestPathErrors(t *testing.T) {
 
 func TestPathTooLong(t *testing.T) {
 	long := strings.Repeat("é", 150) // 300 bytes
-	// "Show - S01E02 - " and 235 bytes make a file name of exactly 255 bytes
-	// with ".mkv".
+	// "Show - S01E02 - " and 235 bytes make a file name of exactly 255
+	// bytes with ".mkv".
 	full := ident.Identity{Kind: ident.KindEpisode, Title: "Show", TMDBID: 1, Season: 1, Episode: 2, EpisodeTitle: strings.Repeat("x", 235)}
 
 	got, err := DefaultLayout.Path(full, ".mkv", ".srt")

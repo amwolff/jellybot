@@ -223,16 +223,16 @@ func TestCanceled(t *testing.T) {
 	}
 }
 
-// applyModes are the ways that files go into the library: a copy, a move
-// by renaming, and a move across filesystems, which copies.
+// applyModes are the ways that files go into the library: a copy, a
+// move by renaming, and a move across filesystems, which copies.
 var applyModes = []struct {
 	name  string
 	mode  Mode
 	exdev bool
 }{{"copy", Copy, false}, {"move", Move, false}, {"move across filesystems", Move, true}}
 
-// crossDevice makes each rename of a path in dir fail as a rename across
-// filesystems.
+// crossDevice makes each rename of a path in dir fail as a rename
+// across filesystems.
 func crossDevice(a *Applier, dir string) {
 	a.rename = func(oldpath, newpath string) error {
 		if filepath.Dir(oldpath) == dir {
@@ -357,8 +357,8 @@ func TestMoveRollsBackWhenOverrideFails(t *testing.T) {
 	}
 }
 
-// writeDVD writes a VIDEO_TS directory with the files names, and a hidden
-// file that is not one of them.
+// writeDVD writes a VIDEO_TS directory with the files names, and a
+// hidden file that is not one of them.
 func writeDVD(t *testing.T, root string, names ...string) (string, map[string][]byte, time.Time) {
 	t.Helper()
 	dir := filepath.Join(root, "tmdb:603", "VIDEO_TS")
@@ -474,8 +474,8 @@ func TestApplyDirMoveAcrossFilesystems(t *testing.T) {
 	}
 }
 
-// TestApplyDirFailure checks that a failure leaves the source as it was,
-// and nothing at the destination.
+// TestApplyDirFailure checks that a failure leaves the source as it
+// was, and nothing at the destination.
 func TestApplyDirFailure(t *testing.T) {
 	boom := errors.New("boom")
 	for _, tt := range []struct {
@@ -586,8 +586,8 @@ func TestApplyDirOverrides(t *testing.T) {
 	}
 }
 
-// upper is a conversion: it writes the bytes of src in upper case to dst.
-// It checks that dst is a new, empty file.
+// upper is a conversion: it writes the bytes of src in upper case to
+// dst. It checks that dst is a new, empty file.
 func upper(t *testing.T, wantDir string) func(ctx context.Context, src, dst string) error {
 	return func(_ context.Context, src, dst string) error {
 		if filepath.Dir(dst) != wantDir {

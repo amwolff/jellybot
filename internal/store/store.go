@@ -1,5 +1,5 @@
-// Package store is jellybot's embedded database. It records file hashes,
-// identities, and raw provider responses in a single bbolt file.
+// Package store is jellybot's embedded database. It records file
+// hashes, identities, and raw provider responses in a single bbolt file.
 package store
 
 import (
@@ -133,8 +133,8 @@ func (s *Store) delete(bucket, key []byte) error {
 	})
 }
 
-// StatEntry memoizes the hashes of a file at a path. It is valid only while
-// the size and the modification time of the file stay the same.
+// StatEntry memoizes the hashes of a file at a path. It is valid only
+// while the size and the modification time of the file stay the same.
 type StatEntry struct {
 	Size    int64   `json:"size"`
 	MtimeNs int64   `json:"mtimeNs"`
@@ -205,8 +205,9 @@ func (s *Store) DeleteIdent(k IdentKey) error {
 type Response struct {
 	FetchedAt time.Time
 	Status    int
-	// NotFound is true when the provider had no result. Providers decide
-	// this themselves, because many answer "no result" with status 200.
+	// NotFound is true when the provider had no result. Providers
+	// decide this themselves, because many answer "no result" with
+	// status 200.
 	NotFound bool
 	Body     []byte
 }
@@ -238,8 +239,8 @@ func unmarshalResponse(b []byte) (Response, error) {
 	}, nil
 }
 
-// Policy sets how long cached responses stay valid. A zero duration means
-// that the entries never expire.
+// Policy sets how long cached responses stay valid. A zero duration
+// means that the entries never expire.
 type Policy struct {
 	// MaxAge applies to all responses.
 	MaxAge time.Duration
@@ -268,10 +269,11 @@ func IsRefresh(ctx context.Context) bool {
 	return v
 }
 
-// Fetch returns the cached response for key. If there is no entry, or the
-// entry expired under p, or ctx came from WithRefresh, Fetch discards the
-// entry, calls fetch, and records its result. Concurrent calls for the same
-// key share one fetch. The boolean result reports a cache hit.
+// Fetch returns the cached response for key. If there is no entry, or
+// the entry expired under p, or ctx came from WithRefresh, Fetch
+// discards the entry, calls fetch, and records its result. Concurrent
+// calls for the same key share one fetch. The boolean result reports a
+// cache hit.
 func (s *Store) Fetch(ctx context.Context, key string, p Policy, fetch func(context.Context) (Response, error)) (Response, bool, error) {
 	k := []byte(key)
 

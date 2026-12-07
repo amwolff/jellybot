@@ -26,17 +26,17 @@ import (
 	"github.com/amwolff/jellybot/internal/store"
 )
 
-// DefaultMinAcoustIDScore is the score at which AcoustID itself takes two
-// fingerprints to be the same.
+// DefaultMinAcoustIDScore is the score at which AcoustID itself takes
+// two fingerprints to be the same.
 const DefaultMinAcoustIDScore = 0.9
 
 const (
-	// minAcoustIDSeconds is the shortest audio that AcoustID can know. It
-	// indexes no fingerprint with fewer than 80 items, which is 12.5 seconds.
+	// minAcoustIDSeconds is the shortest audio that AcoustID can know.
+	// It indexes no fingerprint with fewer than 80 items, which is 12.5 seconds.
 	minAcoustIDSeconds = 13
-	// maxSRRResults is the most srrDB results for one size that jellybot
-	// examines. More results mean that the size is too common to be
-	// useful (small files, for example).
+	// maxSRRResults is the most srrDB results for one size that
+	// jellybot examines. More results mean that the size is too common
+	// to be useful (small files, for example).
 	maxSRRResults = 10
 	// maxSRRDetails is the most releases whose CRC32 jellybot compares.
 	maxSRRDetails = 5
@@ -87,8 +87,7 @@ type Identifier struct {
 	// A zero MinAcoustIDScore means DefaultMinAcoustIDScore.
 	MinAcoustIDScore float64
 	// CrossCheckIMDb drops the candidates of an ambiguous OpenSubtitles
-	// result whose TMDB record has another IMDb ID than OpenSubtitles
-	// gives.
+	// result whose TMDB record has another IMDb ID than OpenSubtitles gives.
 	CrossCheckIMDb bool
 	// FPCalc is the path of the fpcalc binary, or empty.
 	FPCalc string
@@ -379,9 +378,9 @@ func keyOf(id Identity) videoKey {
 	return videoKey{kind: id.Kind, tmdbID: id.TMDBID, season: id.Season, episode: id.Episode}
 }
 
-// mergeVideos combines the resolved candidates that are the same movie or
-// episode (OpenSubtitles can list one title under two features, for example
-// one without the TMDB ID) and adds up their links.
+// mergeVideos combines the resolved candidates that are the same movie
+// or episode (OpenSubtitles can list one title under two features, for
+// example one without the TMDB ID) and adds up their links.
 func mergeVideos(cands []Identity) []Identity {
 	var out []Identity
 	index := make(map[videoKey]int)
@@ -396,11 +395,11 @@ func mergeVideos(cands []Identity) []Identity {
 	return out
 }
 
-// crossCheckIMDb drops each resolved candidate cands[i] whose TMDB record
-// has another IMDb ID than given[i], the one that OpenSubtitles gives. A
-// missing ID on either side is no mismatch. If each candidate is a
-// mismatch, the check cannot tell them apart, and it keeps them all. It
-// returns the candidates that it keeps and the number that it dropped.
+// crossCheckIMDb drops each resolved candidate cands[i] whose TMDB
+// record has another IMDb ID than given[i], the one that OpenSubtitles
+// gives. A missing ID on either side is no mismatch. If each candidate
+// is a mismatch, the check cannot tell them apart, and it keeps them
+// all. It returns the candidates that it keeps and the number that it dropped.
 func (x *Identifier) crossCheckIMDb(ctx context.Context, cands []Identity, given []string) ([]Identity, int, error) {
 	var kept []Identity
 	for i, c := range cands {
@@ -538,8 +537,8 @@ func (x *Identifier) viaSRRDB(ctx context.Context, f File, st *store.StatEntry, 
 	return res, true, x.Store.PutIdent(res.Key, record(id, SourceSRRDB))
 }
 
-// resolveVideo fills in the TMDB names of a movie or an episode. A non-empty
-// reason means that TMDB does not know the identity.
+// resolveVideo fills in the TMDB names of a movie or an episode. A
+// non-empty reason means that TMDB does not know the identity.
 func (x *Identifier) resolveVideo(ctx context.Context, id Identity) (Identity, string, error) {
 	if id.TMDBID == 0 && id.IMDbID != "" {
 		found, err := x.TMDB.FindIMDb(ctx, id.IMDbID)
@@ -644,8 +643,8 @@ func (x *Identifier) audio(ctx context.Context, f File, progress func(string)) (
 			var id Identity
 			var reason string
 			if rec.Source == SourceName {
-				// The recording lookup does not list all releases, and the
-				// user can name any release.
+				// The recording lookup does not list all releases, and
+				// the user can name any release.
 				id, reason, err = x.releaseTrack(ctx, rec.MBRelease, rec.MBRecording)
 			} else {
 				id, reason, err = x.resolveTrack(ctx, rec.MBRecording, rec.MBRelease, tags.Album)
@@ -731,8 +730,8 @@ func (x *Identifier) audio(ctx context.Context, f File, progress func(string)) (
 	return res, nil
 }
 
-// resolveTrack fills in the MusicBrainz names of a recording on a release.
-// If releaseID is empty, it selects a release.
+// resolveTrack fills in the MusicBrainz names of a recording on a
+// release. If releaseID is empty, it selects a release.
 func (x *Identifier) resolveTrack(ctx context.Context, recordingID, releaseID, albumHint string) (Identity, string, error) {
 	if x.MusicBrainz == nil {
 		return Identity{}, "MusicBrainz is not available", nil

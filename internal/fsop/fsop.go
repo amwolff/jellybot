@@ -1,6 +1,6 @@
-// Package fsop copies and moves files into the library. The destination is
-// byte-identical to the source, unless the caller converts the file (see
-// Applier.Convert), and an existing file is never overwritten.
+// Package fsop copies and moves files into the library. The destination
+// is byte-identical to the source, unless the caller converts the file
+// (see Applier.Convert), and an existing file is never overwritten.
 package fsop
 
 import (
@@ -44,8 +44,8 @@ type Applier struct {
 	Mode  Mode
 	Modes Modes
 	Owner Owner
-	// Progress, if set, receives the progress of the current file. For a
-	// copy, total is twice the size: the copy and the second read.
+	// Progress, if set, receives the progress of the current file. For
+	// a copy, total is twice the size: the copy and the second read.
 	Progress func(done, total int64)
 
 	// Test hooks.
@@ -116,9 +116,9 @@ func (a *Applier) Apply(ctx context.Context, src, dst string) error {
 }
 
 // ApplyDir copies or moves the regular files names of the directory src
-// into the new directory dst, as one unit: if it fails, the files are in
-// src as before, and dst does not exist. It creates the directories of dst
-// that do not exist. Progress receives the progress of all the files.
+// into the new directory dst, as one unit: if it fails, the files are
+// in src as before, and dst does not exist. It creates the directories
+// of dst that do not exist. Progress receives the progress of all the files.
 func (a *Applier) ApplyDir(ctx context.Context, src, dst string, names []string) (err error) {
 	if err = ctx.Err(); err != nil {
 		return err
@@ -145,8 +145,8 @@ func (a *Applier) ApplyDir(ctx context.Context, src, dst string, names []string)
 		return err
 	}
 
-	// The files go to a temporary directory, which becomes dst when all of
-	// them are there.
+	// The files go to a temporary directory, which becomes dst when all
+	// of them are there.
 	tmp, err := os.MkdirTemp(parent, ".jellybot-*")
 	if err != nil {
 		return err
@@ -229,11 +229,11 @@ func (a *Applier) ApplyDir(ctx context.Context, src, dst string, names []string)
 	return nil
 }
 
-// Convert writes dst with convert from the regular file at src, and then
-// removes src in move mode. convert gets the path of a new, empty
-// temporary file next to dst to write. Convert creates the directories of
-// dst that do not exist. If convert fails, src is as before, and dst does
-// not exist.
+// Convert writes dst with convert from the regular file at src, and
+// then removes src in move mode. convert gets the path of a new, empty
+// temporary file next to dst to write. Convert creates the directories
+// of dst that do not exist. If convert fails, src is as before, and dst
+// does not exist.
 func (a *Applier) Convert(ctx context.Context, src, dst string, convert func(ctx context.Context, src, dst string) error) (err error) {
 	if err = ctx.Err(); err != nil {
 		return err

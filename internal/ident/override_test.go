@@ -214,8 +214,9 @@ type fakeTrack struct {
 	seconds   int
 }
 
-// releaseBody returns a MusicBrainz release with one medium for each element
-// of discs. The title of a track is "Track" and its position in the release.
+// releaseBody returns a MusicBrainz release with one medium for each
+// element of discs. The title of a track is "Track" and its position in
+// the release.
 func releaseBody(id string, discs ...[]fakeTrack) string {
 	var media []string
 	n := 0

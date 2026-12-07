@@ -1,5 +1,5 @@
-// Package tui is the two-pane jellybot interface: source files on the left,
-// their destinations on the right, aligned row by row.
+// Package tui is the two-pane jellybot interface: source files on the
+// left, their destinations on the right, aligned row by row.
 package tui
 
 import (
@@ -391,8 +391,8 @@ func (m *Model) move(delta int) {
 	m.clampScroll()
 }
 
-// Layout: title, header, rule, body, rule, detail, settings, counts, help
-// or prompt.
+// Layout: title, header, rule, body, rule, detail, settings, counts,
+// help or prompt.
 const chromeHeight = 8
 
 func (m *Model) bodyHeight() int {
@@ -557,8 +557,8 @@ func (m *Model) render() string {
 	return b.String()
 }
 
-// subLines renders the sidecars, the album images, and the warnings of r,
-// one line each.
+// subLines renders the sidecars, the album images, and the warnings of
+// r, one line each.
 func subLines(r *engine.Row, lw, rw int, sep string) []string {
 	// The paths are relative to the directory of the main file, so that
 	// Subs/English.srt shows where it is.
@@ -670,8 +670,8 @@ func (m *Model) detail() string {
 	return src
 }
 
-// settings describes the settings of the apply step and the scan, for the
-// first status line.
+// settings describes the settings of the apply step and the scan, for
+// the first status line.
 func (m *Model) settings() string {
 	parts := []string{
 		"mode: " + strings.ToUpper(m.mode.String()),
@@ -738,8 +738,8 @@ func truncate(s string, w int) string {
 	return ansi.Truncate(s, max(w, 0), "…")
 }
 
-// truncateMiddle shortens s to w cells with an ellipsis in the middle, so
-// that the start and the end of a path stay visible.
+// truncateMiddle shortens s to w cells with an ellipsis in the middle,
+// so that the start and the end of a path stay visible.
 func truncateMiddle(s string, w int) string {
 	n := ansi.StringWidth(s)
 	if n <= w {

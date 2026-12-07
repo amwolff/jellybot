@@ -1,5 +1,5 @@
-// Package srrdb finds scene releases by the exact size of an archived file,
-// and confirms them by the CRC32 of that file.
+// Package srrdb finds scene releases by the exact size of an archived
+// file, and confirms them by the CRC32 of that file.
 package srrdb
 
 import (
@@ -54,9 +54,9 @@ type searchResponse struct {
 	ResultsCount provider.Int `json:"resultsCount"`
 }
 
-// SearchSize returns the distinct releases that contain an archived file of
-// exactly size bytes, and the total number of results. The search matches
-// any archived file, so small sizes give many unrelated results.
+// SearchSize returns the distinct releases that contain an archived
+// file of exactly size bytes, and the total number of results. The
+// search matches any archived file, so small sizes give many unrelated results.
 func (c *Client) SearchSize(ctx context.Context, size int64) ([]Release, int, error) {
 	n := strconv.FormatInt(size, 10)
 	resp, err := c.p.Do(ctx, provider.Request{

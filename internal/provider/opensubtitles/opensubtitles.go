@@ -1,5 +1,5 @@
-// Package opensubtitles looks up files by their OpenSubtitles hash with the
-// OpenSubtitles REST API.
+// Package opensubtitles looks up files by their OpenSubtitles hash with
+// the OpenSubtitles REST API.
 package opensubtitles
 
 import (
@@ -41,8 +41,8 @@ type Feature struct {
 	ParentTMDBID int
 	Season       int
 	Episode      int
-	// Subtitles is the number of subtitles in the response that link the
-	// hash to the feature.
+	// Subtitles is the number of subtitles in the response that link
+	// the hash to the feature.
 	Subtitles int
 }
 
@@ -80,13 +80,13 @@ type searchResponse struct {
 	} `json:"data"`
 }
 
-// SearchHash returns the distinct features whose subtitles OpenSubtitles
-// associates with hash h, in the order of the response. The subtitle count
-// of each feature covers the first page of the response, which is the only
-// page that SearchHash requests.
+// SearchHash returns the distinct features whose subtitles
+// OpenSubtitles associates with hash h, in the order of the response.
+// The subtitle count of each feature covers the first page of the
+// response, which is the only page that SearchHash requests.
 func (c *Client) SearchHash(ctx context.Context, h oshash.Hash) ([]Feature, error) {
-	// OpenSubtitles redirects unless the parameters are sorted and lower
-	// case; url.Values.Encode sorts them.
+	// OpenSubtitles redirects unless the parameters are sorted and
+	// lower case; url.Values.Encode sorts them.
 	q := url.Values{
 		"moviehash":       {h.String()},
 		"moviehash_match": {"only"},

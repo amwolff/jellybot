@@ -24,9 +24,9 @@ type ApplyProgress struct {
 	Current string
 }
 
-// Run applies ops in order with a. When a main file fails, Run skips its
-// sidecars. It records the new paths in s (which can be nil). It calls done
-// after each operation, and progress at most ten times each second.
+// Run applies ops in order with a. When a main file fails, Run skips
+// its sidecars. It records the new paths in s (which can be nil). It
+// calls done after each operation, and progress at most ten times each second.
 func Run(ctx context.Context, a *fsop.Applier, s *store.Store, ops []Op, progress func(ApplyProgress), done func(OpDone)) {
 	var total int64
 	for _, op := range ops {
@@ -77,8 +77,8 @@ func Run(ctx context.Context, a *fsop.Applier, s *store.Store, ops []Op, progres
 	}
 }
 
-// portion returns size*done/total. It does not calculate the product, which
-// is too large for an int64 when a file is larger than 2 GiB.
+// portion returns size*done/total. It does not calculate the product,
+// which is too large for an int64 when a file is larger than 2 GiB.
 func portion(size, done, total int64) int64 {
 	if total <= 0 {
 		return 0
@@ -86,8 +86,8 @@ func portion(size, done, total int64) int64 {
 	return int64(float64(size) * (float64(min(done, total)) / float64(total)))
 }
 
-// recordApplied copies the hash memo of src to dst, so that the next scan of
-// the library does not read dst again.
+// recordApplied copies the hash memo of src to dst, so that the next
+// scan of the library does not read dst again.
 func recordApplied(s *store.Store, src, dst string) error {
 	e, ok, err := s.Stat(src)
 	if err != nil || !ok {

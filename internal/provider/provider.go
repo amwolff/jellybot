@@ -22,15 +22,14 @@ import (
 // Version is the jellybot version that the clients announce.
 const Version = "0.1.0"
 
-// UserAgent identifies jellybot with contact data, which MusicBrainz
-// requires.
+// UserAgent identifies jellybot with contact data, which MusicBrainz requires.
 const UserAgent = "jellybot/" + Version + " ( https://github.com/amwolff/jellybot )"
 
 // Day is a convenience duration for cache policies.
 const Day = 24 * time.Hour
 
-// NotFoundPolicy expires "not found" responses after 30 days and keeps the
-// others forever.
+// NotFoundPolicy expires "not found" responses after 30 days and keeps
+// the others forever.
 var NotFoundPolicy = store.Policy{NotFoundMaxAge: 30 * Day}
 
 const maxBody = 16 << 20
@@ -69,8 +68,8 @@ type Request struct {
 	Policy store.Policy
 	// New builds the HTTP request. Do can call it more than once.
 	New func(ctx context.Context) (*http.Request, error)
-	// Empty reports whether a successful response holds no result. Status
-	// 404 always counts as "not found".
+	// Empty reports whether a successful response holds no result.
+	// Status 404 always counts as "not found".
 	Empty func(body []byte) bool
 }
 
@@ -172,8 +171,8 @@ func snippet(b []byte) string {
 	return string(b)
 }
 
-// Int is an integer that decodes from a JSON number, a numeric string, or
-// null. Some providers are not consistent about the types of IDs.
+// Int is an integer that decodes from a JSON number, a numeric string,
+// or null. Some providers are not consistent about the types of IDs.
 type Int int
 
 // UnmarshalJSON implements json.Unmarshaler.

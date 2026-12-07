@@ -22,8 +22,8 @@ const DefaultBaseURL = "https://api.themoviedb.org/3"
 // RequestsPerSecond stays well below the soft TMDB limit.
 const RequestsPerSecond = 20
 
-// Policy follows the TMDB terms, which do not permit cached data older than
-// six months.
+// Policy follows the TMDB terms, which do not permit cached data older
+// than six months.
 var Policy = store.Policy{MaxAge: 180 * provider.Day, NotFoundMaxAge: 30 * provider.Day}
 
 // Movie is a TMDB movie.
@@ -80,8 +80,8 @@ type Client struct {
 	BaseURL string
 }
 
-// New returns a client. key is either an API key (v3) or an API read access
-// token (a JWT).
+// New returns a client. key is either an API key (v3) or an API read
+// access token (a JWT).
 func New(p *provider.Client, key string) *Client {
 	return &Client{p: p, key: key, BaseURL: DefaultBaseURL}
 }
@@ -149,8 +149,8 @@ func (c *Client) Series(ctx context.Context, id int) (Series, bool, error) {
 	return s, ok, err
 }
 
-// SeriesExternalIDs returns the external IDs of the TV series with id. The
-// series record itself does not include them.
+// SeriesExternalIDs returns the external IDs of the TV series with id.
+// The series record itself does not include them.
 func (c *Client) SeriesExternalIDs(ctx context.Context, id int) (ExternalIDs, bool, error) {
 	var e ExternalIDs
 	ok, err := c.get(ctx, "tv:"+strconv.Itoa(id)+":external_ids", "/tv/"+strconv.Itoa(id)+"/external_ids", nil, nil, &e)

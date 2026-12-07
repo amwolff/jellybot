@@ -8,16 +8,16 @@ import (
 	"strings"
 )
 
-// Modes holds the --chmod overrides: a subset of the rsync --chmod syntax
-// with octal modes only.
+// Modes holds the --chmod overrides: a subset of the rsync --chmod
+// syntax with octal modes only.
 type Modes struct {
 	Dir, File       fs.FileMode
 	HasDir, HasFile bool
 }
 
 // ParseModes parses a comma-separated list of "D<octal>" (directories),
-// "F<octal>" (files), and "<octal>" (both) items, for example "D0700,F0600".
-// Later items take precedence.
+// "F<octal>" (files), and "<octal>" (both) items, for example
+// "D0700,F0600". Later items take precedence.
 func ParseModes(s string) (Modes, error) {
 	var m Modes
 	if strings.TrimSpace(s) == "" {

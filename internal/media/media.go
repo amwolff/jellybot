@@ -31,8 +31,8 @@ const (
 	Video
 	Audio
 	Sidecar
-	// DVD is a VIDEO_TS folder: the files of a DVD, which Jellyfin plays as
-	// one video. Classify does not return it.
+	// DVD is a VIDEO_TS folder: the files of a DVD, which Jellyfin
+	// plays as one video. Classify does not return it.
 	DVD
 )
 
@@ -67,23 +67,23 @@ func Classify(name string) Kind {
 	return Other
 }
 
-// IsDiscImage reports whether name is a disc image, which Jellyfin plays as
-// one video: a DVD or a Blu-ray.
+// IsDiscImage reports whether name is a disc image, which Jellyfin
+// plays as one video: a DVD or a Blu-ray.
 func IsDiscImage(name string) bool {
 	return strings.EqualFold(filepath.Ext(name), ".iso")
 }
 
-// IsSubtitle reports whether name is a subtitle file that Jellyfin reads
-// (a sidecar that is not lyrics).
+// IsSubtitle reports whether name is a subtitle file that Jellyfin
+// reads (a sidecar that is not lyrics).
 func IsSubtitle(name string) bool {
 	return subtitleExts[strings.ToLower(filepath.Ext(name))]
 }
 
-// coverNames are the names, without the extension and in lower case, of the
-// images that Jellyfin reads as the cover of the album in their folder, and
-// artNames are those of the other images of the album that it reads there:
-// logos, clear art, disc art, banners, thumbs, and backdrops. imageExts are
-// the image extensions that it reads (see its LocalImageProvider).
+// coverNames are the names, without the extension and in lower case, of
+// the images that Jellyfin reads as the cover of the album in their
+// folder, and artNames are those of the other images of the album that
+// it reads there: logos, clear art, disc art, banners, thumbs, and
+// backdrops. imageExts are the image extensions that it reads (see its LocalImageProvider).
 var (
 	coverNames = set("folder", "poster", "cover", "jacket", "default", "albumart")
 	artNames   = set("logo", "clearlogo", "clearart", "cdart", "disc", "banner", "landscape", "thumb",
@@ -91,29 +91,29 @@ var (
 	imageExts = set(".png", ".jpg", ".jpeg", ".webp", ".tbn", ".gif", ".svg")
 )
 
-// numberedBackdrop matches the names of the further backdrops of an album,
-// such as fanart-1 and backdrop2. Jellyfin reads the numbers from 1 to 20,
-// in order, and stops at the third missing number in a row.
+// numberedBackdrop matches the names of the further backdrops of an
+// album, such as fanart-1 and backdrop2. Jellyfin reads the numbers
+// from 1 to 20, in order, and stops at the third missing number in a row.
 var numberedBackdrop = regexp.MustCompile(`^(?:fanart-|background-|art-|backdrop)(?:[1-9]|1[0-9]|20)$`)
 
-// IsCover reports whether name is an image that Jellyfin reads as the cover
-// of the album in its folder, for example cover.jpg or Folder.PNG.
+// IsCover reports whether name is an image that Jellyfin reads as the
+// cover of the album in its folder, for example cover.jpg or Folder.PNG.
 func IsCover(name string) bool {
 	base, ok := imageBase(name)
 	return ok && coverNames[base]
 }
 
-// IsAlbumImage reports whether name is an image that Jellyfin reads as an
-// image of the album in its folder: the cover (see IsCover), or other album
-// art such as fanart.jpg, fanart-1.jpg, or cdart.png. Jellyfin does not read
-// other names, such as front.jpg or back.jpg.
+// IsAlbumImage reports whether name is an image that Jellyfin reads as
+// an image of the album in its folder: the cover (see IsCover), or
+// other album art such as fanart.jpg, fanart-1.jpg, or cdart.png.
+// Jellyfin does not read other names, such as front.jpg or back.jpg.
 func IsAlbumImage(name string) bool {
 	base, ok := imageBase(name)
 	return ok && (coverNames[base] || artNames[base] || numberedBackdrop.MatchString(base))
 }
 
-// imageBase returns name without its extension and in lower case, if the
-// extension is an image extension.
+// imageBase returns name without its extension and in lower case, if
+// the extension is an image extension.
 func imageBase(name string) (string, bool) {
 	ext := filepath.Ext(name)
 	if !imageExts[strings.ToLower(ext)] {
@@ -123,9 +123,9 @@ func imageBase(name string) (string, bool) {
 }
 
 // SidecarSuffix reports whether name is a sidecar of the main file
-// mainName in the same directory, and returns its suffix: the part after
-// the base name of the main file, for example ".en.forced.srt". The match
-// of the base name ignores case.
+// mainName in the same directory, and returns its suffix: the part
+// after the base name of the main file, for example ".en.forced.srt".
+// The match of the base name ignores case.
 func SidecarSuffix(mainName, name string) (string, bool) {
 	if Classify(name) != Sidecar {
 		return "", false
@@ -133,9 +133,9 @@ func SidecarSuffix(mainName, name string) (string, bool) {
 	return MatchSuffix(mainName, name)
 }
 
-// MatchSuffix reports whether name starts with the base name of mainName
-// and a dot, whatever the kind of the file, and returns the part after the
-// base name. The match of the base name ignores case.
+// MatchSuffix reports whether name starts with the base name of
+// mainName and a dot, whatever the kind of the file, and returns the
+// part after the base name. The match of the base name ignores case.
 func MatchSuffix(mainName, name string) (string, bool) {
 	base := strings.TrimSuffix(mainName, filepath.Ext(mainName))
 	if len(name) <= len(base) || !strings.EqualFold(name[:len(base)], base) || name[len(base)] != '.' {
@@ -160,8 +160,8 @@ func head(path string, n int) ([]byte, error) {
 	return b, nil
 }
 
-// textSubtitleFormats are the subtitle formats that releases ship as .txt
-// files, each with the shape of its timing lines.
+// textSubtitleFormats are the subtitle formats that releases ship as
+// .txt files, each with the shape of its timing lines.
 var textSubtitleFormats = []struct {
 	name string
 	line *regexp.Regexp
@@ -173,10 +173,10 @@ var textSubtitleFormats = []struct {
 	{"TMPlayer", regexp.MustCompile(`(?m)^\d{1,2}:\d{2}:\d{2}[:=]`)},
 }
 
-// TextSubtitleFormat returns the name of the subtitle format of the text
-// file at path (for example "MicroDVD"), or "" if the start of the file
-// does not look like subtitles. Two timing lines are necessary, so that a
-// note with one time in it is not subtitles.
+// TextSubtitleFormat returns the name of the subtitle format of the
+// text file at path (for example "MicroDVD"), or "" if the start of the
+// file does not look like subtitles. Two timing lines are necessary, so
+// that a note with one time in it is not subtitles.
 func TextSubtitleFormat(path string) (string, error) {
 	b, err := head(path, sniffSize)
 	if err != nil {
@@ -201,8 +201,8 @@ func IsUTF8(path string) (bool, error) {
 }
 
 // IsVobSub reports whether the file at path is VobSub data: an MPEG
-// program stream, which starts with a pack header. A MicroDVD .sub file is
-// text instead.
+// program stream, which starts with a pack header. A MicroDVD .sub file
+// is text instead.
 func IsVobSub(path string) (bool, error) {
 	b, err := head(path, 4)
 	if err != nil {
@@ -299,8 +299,8 @@ func year(date string) int {
 // ErrNoFingerprint is returned when fpcalc does not give a fingerprint.
 var ErrNoFingerprint = errors.New("media: fpcalc gave no fingerprint")
 
-// Fingerprint runs fpcalc (the Chromaprint tool) on the audio file at path.
-// It returns the fingerprint and the duration in whole seconds.
+// Fingerprint runs fpcalc (the Chromaprint tool) on the audio file at
+// path. It returns the fingerprint and the duration in whole seconds.
 func Fingerprint(ctx context.Context, fpcalc, path string) (string, int, error) {
 	var stdout, stderr bytes.Buffer
 	// fpcalc comes from exec.LookPath or from the tests.

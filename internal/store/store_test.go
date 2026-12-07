@@ -204,8 +204,8 @@ func TestFetchSharesConcurrentCalls(t *testing.T) {
 	wg.Wait()
 
 	if n := calls.Load(); n > 2 {
-		// Late arrivals may miss the shared call but then hit the cache;
-		// at most one extra fetch can slip in between.
+		// Late arrivals may miss the shared call but then hit the
+		// cache; at most one extra fetch can slip in between.
 		t.Fatalf("fetch called %d times", n)
 	}
 }

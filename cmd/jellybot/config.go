@@ -45,8 +45,9 @@ type config struct {
 	layout      jellyfin.Layout
 }
 
-// named prefixes the parse errors of a flag with its name. clingy does not, so
-// a bad JELLYBOT_* value would otherwise not tell which variable is wrong.
+// named prefixes the parse errors of a flag with its name. clingy does
+// not, so a bad JELLYBOT_* value would otherwise not tell which
+// variable is wrong.
 func named[T any](name string, parse func(string) (T, error)) func(string) (T, error) {
 	return func(s string) (T, error) {
 		v, err := parse(s)

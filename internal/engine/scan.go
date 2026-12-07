@@ -1,5 +1,5 @@
-// Package engine scans a source directory, identifies its media files, and
-// plans where each file goes in the Jellyfin library.
+// Package engine scans a source directory, identifies its media files,
+// and plans where each file goes in the Jellyfin library.
 package engine
 
 import (
@@ -27,13 +27,13 @@ type Options struct {
 	Dest      string
 	Recursive bool
 	Jobs      int
-	// Subtitles, if set, converts subtitles in .txt files to SubRip in the
-	// apply step.
+	// Subtitles, if set, converts subtitles in .txt files to SubRip in
+	// the apply step.
 	Subtitles *subconv.Converter
 }
 
-// Event is a scan event. Gen is the generation of the scan; a plan ignores
-// events from earlier generations.
+// Event is a scan event. Gen is the generation of the scan; a plan
+// ignores events from earlier generations.
 type Event interface {
 	generation() int
 }
@@ -59,8 +59,8 @@ type Identified struct {
 	Err    error
 }
 
-// Others reports the other files of a scan (see Walk). Scan sends it after
-// the Found events.
+// Others reports the other files of a scan (see Walk). Scan sends it
+// after the Found events.
 type Others struct {
 	Gen int
 	// Rels are relative to the source root.
@@ -85,9 +85,9 @@ type Scanner struct {
 	Log        *slog.Logger
 }
 
-// Scan walks opts.Source and emits a Found event for each media file. Then
-// it identifies the files with opts.Jobs workers. Done is the last event.
-// Scan returns when the scan is complete or ctx is canceled.
+// Scan walks opts.Source and emits a Found event for each media file.
+// Then it identifies the files with opts.Jobs workers. Done is the last
+// event. Scan returns when the scan is complete or ctx is canceled.
 func (s *Scanner) Scan(ctx context.Context, gen int, opts Options, emit func(Event)) {
 	rows, others, err := Walk(opts)
 	if err != nil {
@@ -150,21 +150,21 @@ func (s *Scanner) identify(ctx context.Context, gen int, opts Options, r Row, em
 	emit(Identified{Gen: gen, Rel: r.Rel, Result: res, Err: err})
 }
 
-// Walk lists the media files of opts.Source, with their sidecars, sorted by
-// path. It ignores hidden files and directories, and the destination if it
-// is inside the source. Sidecars are next to their main file, or in a
-// subtitle directory (see subtitleDirs) next to it. Each audio file also
-// gets the images of its album (see albumImages).
+// Walk lists the media files of opts.Source, with their sidecars,
+// sorted by path. It ignores hidden files and directories, and the
+// destination if it is inside the source. Sidecars are next to their
+// main file, or in a subtitle directory (see subtitleDirs) next to it.
+// Each audio file also gets the images of its album (see albumImages).
 //
-// A VIDEO_TS folder with a .vob file in it is a DVD: one row of the kind
-// media.DVD, with its files as the parts (see dvdRow). The folder that holds
-// it must be below the source root. Without opts.Recursive, Walk finds the
-// DVDs whose folders are directly in the source root.
+// A VIDEO_TS folder with a .vob file in it is a DVD: one row of the
+// kind media.DVD, with its files as the parts (see dvdRow). The folder
+// that holds it must be below the source root. Without opts.Recursive,
+// Walk finds the DVDs whose folders are directly in the source root.
 //
 // Walk also returns the other files in the directories that it lists,
 // sorted: the files that are not media files, and not the sidecars, the
-// album images, or the warnings of a media file, or the parts of a DVD. The
-// apply step leaves them in the source.
+// album images, or the warnings of a media file, or the parts of a DVD.
+// The apply step leaves them in the source.
 func Walk(opts Options) ([]Row, []string, error) {
 	dirs := make(map[string]*dirEntries)
 	var rows []Row
@@ -193,8 +193,8 @@ func Walk(opts Options) ([]Row, []string, error) {
 				if hidden(d.Name()) || path == opts.Dest {
 					return fs.SkipDir
 				}
-				// The walk still enters it: it can hold videos of
-				// its own, and then it is not a subtitle directory.
+				// The walk still enters it: it can hold videos of its
+				// own, and then it is not a subtitle directory.
 				if isSubtitleDir(d.Name()) {
 					parent := get(filepath.Dir(path))
 					parent.subtitleDirs = append(parent.subtitleDirs, d.Name())
@@ -288,8 +288,8 @@ func otherFiles(root string, dirs map[string]*dirEntries, rows []Row) []string {
 	return out
 }
 
-// subtitleDirs are the names, in lower case, of the directories that hold
-// subtitles for the videos in their parent directory.
+// subtitleDirs are the names, in lower case, of the directories that
+// hold subtitles for the videos in their parent directory.
 var subtitleDirs = map[string]bool{"sub": true, "subs": true, "subtitle": true, "subtitles": true}
 
 func isSubtitleDir(name string) bool {
@@ -300,8 +300,8 @@ func isVideoTS(name string) bool {
 	return strings.EqualFold(name, "VIDEO_TS")
 }
 
-// videoTS returns the path and the entries of the VIDEO_TS folder in dir, or
-// "" if dir has none.
+// videoTS returns the path and the entries of the VIDEO_TS folder in
+// dir, or "" if dir has none.
 func videoTS(dir string) (string, []fs.DirEntry) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -320,9 +320,9 @@ func videoTS(dir string) (string, []fs.DirEntry) {
 	return "", nil
 }
 
-// dvdRow returns the row of the DVD whose VIDEO_TS folder is at dir, with
-// the entries of the folder as its parts. ok is false if the folder has no
-// .vob file: Jellyfin then does not play it as a DVD.
+// dvdRow returns the row of the DVD whose VIDEO_TS folder is at dir,
+// with the entries of the folder as its parts. ok is false if the
+// folder has no .vob file: Jellyfin then does not play it as a DVD.
 func dvdRow(root, dir string, entries []fs.DirEntry) (r Row, ok bool) {
 	rel, err := filepath.Rel(root, dir)
 	if err != nil {
@@ -348,10 +348,10 @@ func dvdRow(root, dir string, entries []fs.DirEntry) (r Row, ok bool) {
 }
 
 // albumImages returns the images of the album of the audio files in dir
-// (see media.IsAlbumImage): the images in dir or, if dir is a disc folder
-// (see isDiscFolder) without a cover, those in its parent, if the parent
-// has images and no audio files of its own. Jellyfin reads the images of a
-// multi-disc album in its parent folder.
+// (see media.IsAlbumImage): the images in dir or, if dir is a disc
+// folder (see isDiscFolder) without a cover, those in its parent, if
+// the parent has images and no audio files of its own. Jellyfin reads
+// the images of a multi-disc album in its parent folder.
 func albumImages(root string, dirs map[string]*dirEntries, dir string) []AlbumImage {
 	images := dirImages(root, dir, dirs[dir])
 	if slices.ContainsFunc(images, isCover) || dir == root || !isDiscFolder(filepath.Base(dir)) {
@@ -400,10 +400,10 @@ var discPrefixes = []string{"cd", "digital media", "disc", "disk", "vol", "volum
 
 var discSeparators = regexp.MustCompile(`[-.()\s]+`)
 
-// isDiscFolder reports whether Jellyfin reads a folder with the name as one
-// disc of the album in the parent folder: a prefix such as "CD" or "Disc",
-// then a number, as in "CD1", "Disc 2", and "(Disc 3) Bonus" (its
-// AlbumParser).
+// isDiscFolder reports whether Jellyfin reads a folder with the name as
+// one disc of the album in the parent folder: a prefix such as "CD" or
+// "Disc", then a number, as in "CD1", "Disc 2", and "(Disc 3) Bonus"
+// (its AlbumParser).
 func isDiscFolder(name string) bool {
 	name = strings.TrimLeft(discSeparators.ReplaceAllString(name, " "), " ")
 	for _, prefix := range discPrefixes {
@@ -422,15 +422,15 @@ func isAudio(e fs.DirEntry) bool {
 	return !e.IsDir() && !hidden(e.Name()) && media.Classify(e.Name()) == media.Audio
 }
 
-// dirEntries are the files of one directory and the names of its subtitle
-// directories.
+// dirEntries are the files of one directory and the names of its
+// subtitle directories.
 type dirEntries struct {
 	files        []fs.DirEntry
 	subtitleDirs []string
 }
 
-// dirRows returns the rows of the media files in dir, with their sidecars
-// and warnings.
+// dirRows returns the rows of the media files in dir, with their
+// sidecars and warnings.
 func dirRows(opts Options, dir string, d *dirEntries) []Row {
 	rel := func(path string) string {
 		r, err := filepath.Rel(opts.Source, path)
@@ -473,8 +473,8 @@ func dirRows(opts Options, dir string, d *dirEntries) []Row {
 		return nil
 	}
 
-	// match returns the index of the main file whose base name name matches
-	// for the most characters, and the suffix, or -1.
+	// match returns the index of the main file whose base name name
+	// matches for the most characters, and the suffix, or -1.
 	match := func(name string, onlyVideos bool) (int, string) {
 		best, bestSuffix := -1, ""
 		for i, main := range names {
@@ -489,9 +489,9 @@ func dirRows(opts Options, dir string, d *dirEntries) []Row {
 		return best, bestSuffix
 	}
 
-	// add gives the file at path to mains[i] as a sidecar with suffix. A
-	// .txt file must hold subtitles, which become .srt subtitles, or a
-	// warning if jellybot cannot convert them.
+	// add gives the file at path to mains[i] as a sidecar with suffix.
+	// A .txt file must hold subtitles, which become .srt subtitles, or
+	// a warning if jellybot cannot convert them.
 	add := func(i int, path, suffix string, e fs.DirEntry) {
 		r := mains[i]
 		var format string
@@ -514,9 +514,9 @@ func dirRows(opts Options, dir string, d *dirEntries) []Row {
 		r.Sidecars = append(r.Sidecars, Sidecar{Rel: rel(path), Suffix: suffix, Size: info.Size(), Format: format})
 	}
 
-	// A sidecar goes with the main file whose base name it matches for the
-	// most characters. Subtitles in a .txt file can only go with a video:
-	// for audio, Jellyfin reads .txt files as lyrics.
+	// A sidecar goes with the main file whose base name it matches for
+	// the most characters. Subtitles in a .txt file can only go with a
+	// video: for audio, Jellyfin reads .txt files as lyrics.
 	for _, e := range others {
 		switch name := e.Name(); {
 		case media.Classify(name) == media.Sidecar:
@@ -530,9 +530,9 @@ func dirRows(opts Options, dir string, d *dirEntries) []Row {
 		}
 	}
 
-	// A subtitle file in a subtitle directory goes with the video whose base
-	// name it matches. If it matches none and there is one video, it goes
-	// with that video.
+	// A subtitle file in a subtitle directory goes with the video whose
+	// base name it matches. If it matches none and there is one video,
+	// it goes with that video.
 	for _, sub := range d.subtitleDirs {
 		if len(videos) == 0 {
 			break
@@ -578,9 +578,9 @@ func isText(name string) bool {
 }
 
 // textSubtitleProblem returns why the .txt file at path, which holds
-// subtitles in format, cannot become .srt subtitles, or "". SubRip needs
-// only the new extension; the other formats need ffmpeg (see subconv) and
-// UTF-8 text.
+// subtitles in format, cannot become .srt subtitles, or "". SubRip
+// needs only the new extension; the other formats need ffmpeg (see
+// subconv) and UTF-8 text.
 func textSubtitleProblem(path, format string, canConvert bool) string {
 	const why = " (Jellyfin does not read .txt subtitles)"
 	switch {
@@ -597,9 +597,9 @@ func textSubtitleProblem(path, format string, canConvert bool) string {
 	return ""
 }
 
-// checkTextNames moves the subtitles of r from .txt files that would get
-// the name of other subtitles to its warnings: for example Movie.txt, if
-// Movie.srt is there too.
+// checkTextNames moves the subtitles of r from .txt files that would
+// get the name of other subtitles to its warnings: for example
+// Movie.txt, if Movie.srt is there too.
 func checkTextNames(r *Row) {
 	others := make(map[string]string) // lower-case suffix → source
 	for _, sc := range r.Sidecars {
@@ -622,10 +622,10 @@ func checkTextNames(r *Row) {
 // directories of RARBG releases, for example "2_English".
 var numberedName = regexp.MustCompile(`^(\d+)_(.+)$`)
 
-// looseSuffix returns the sidecar suffix of a subtitle file whose name does
-// not start with the base name of its video: the whole name, for example
-// ".English.srt" for "English.srt". Jellyfin finds the language in the
-// parts between the dots, so "2_English.srt" gets ".2.English.srt".
+// looseSuffix returns the sidecar suffix of a subtitle file whose name
+// does not start with the base name of its video: the whole name, for
+// example ".English.srt" for "English.srt". Jellyfin finds the language
+// in the parts between the dots, so "2_English.srt" gets ".2.English.srt".
 func looseSuffix(name string) string {
 	ext := filepath.Ext(name)
 	stem := strings.TrimSuffix(name, ext)
@@ -635,10 +635,10 @@ func looseSuffix(name string) string {
 	return "." + stem + ext
 }
 
-// checkVobSub moves the incomplete VobSub subtitles of r to its warnings.
-// Jellyfin reads the .idx file, and the .idx file needs the .sub file with
-// the same name. A .sub file without a .idx file is fine if it is MicroDVD
-// text.
+// checkVobSub moves the incomplete VobSub subtitles of r to its
+// warnings. Jellyfin reads the .idx file, and the .idx file needs the
+// .sub file with the same name. A .sub file without a .idx file is fine
+// if it is MicroDVD text.
 func checkVobSub(source string, r *Row) {
 	// The sidecars that have the same suffix apart from the extension
 	// get the same name.

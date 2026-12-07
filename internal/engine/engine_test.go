@@ -346,8 +346,8 @@ func TestWalkAlbumImages(t *testing.T) {
 	write(t, src, "D/01.flac", 10)
 	write(t, src, "D/CD1/01.flac", 10)
 	write(t, src, "D/folder.jpg", 10)
-	// A disc folder without a cover has the images of its parent, if the
-	// parent has images, or its own.
+	// A disc folder without a cover has the images of its parent, if
+	// the parent has images, or its own.
 	write(t, src, "G/CD1/01.flac", 10)
 	write(t, src, "G/CD1/cdart.png", 10)
 	write(t, src, "G/CD2/01.flac", 10)
@@ -629,8 +629,8 @@ func TestPlanDestinations(t *testing.T) {
 		t.Fatalf("home = %v %q %q", home.Status, home.Dest, home.Text())
 	}
 
-	// c selects the second candidate, which then has the same destination as
-	// nothing else.
+	// c selects the second candidate, which then has the same
+	// destination as nothing else.
 	which := p.Row("which.mkv")
 	which.Choice = 1
 	p.Recompute()
@@ -1220,8 +1220,8 @@ func TestRun(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Remove alien.mkv after planning, so that its operation fails and its
-	// sidecar is skipped.
+	// Remove alien.mkv after planning, so that its operation fails and
+	// its sidecar is skipped.
 	if err := os.Remove(filepath.Join(src, "alien.mkv")); err != nil {
 		t.Fatal(err)
 	}

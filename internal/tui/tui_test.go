@@ -321,8 +321,8 @@ func TestNoMediaFiles(t *testing.T) {
 	}
 }
 
-// TestStatusLines checks that the settings and the counts of a busy plan
-// fit in 80 columns, on lines of their own.
+// TestStatusLines checks that the settings and the counts of a busy
+// plan fit in 80 columns, on lines of their own.
 func TestStatusLines(t *testing.T) {
 	m := New(context.Background(), Config{
 		Layout: jellyfin.DefaultLayout,

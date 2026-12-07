@@ -1,5 +1,5 @@
-// jellybot identifies media files by their contents and organizes them into
-// a Jellyfin library.
+// jellybot identifies media files by their contents and organizes them
+// into a Jellyfin library.
 package main
 
 import (

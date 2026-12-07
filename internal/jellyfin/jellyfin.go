@@ -1,5 +1,5 @@
-// Package jellyfin builds destination paths that follow the Jellyfin naming
-// conventions.
+// Package jellyfin builds destination paths that follow the Jellyfin
+// naming conventions.
 package jellyfin
 
 import (
@@ -22,8 +22,8 @@ type Layout struct {
 	Shows        string
 	Music        string
 	Unidentified string
-	// FlatUnidentified puts unidentified files directly in Unidentified,
-	// without their directories under the source root.
+	// FlatUnidentified puts unidentified files directly in
+	// Unidentified, without their directories under the source root.
 	FlatUnidentified bool
 }
 
@@ -35,8 +35,8 @@ var DefaultLayout = Layout{
 	Unidentified: "Unidentified",
 }
 
-// Validate makes sure that each subdirectory is a relative path inside the
-// destination root.
+// Validate makes sure that each subdirectory is a relative path inside
+// the destination root.
 func (l Layout) Validate() error {
 	for _, dir := range []string{l.Movies, l.Shows, l.Music, l.Unidentified} {
 		if dir == "" || filepath.IsAbs(dir) || !filepath.IsLocal(dir) {
@@ -47,9 +47,10 @@ func (l Layout) Validate() error {
 }
 
 // Path returns the destination path of a file with identity id and
-// extension ext, relative to the destination root. Each sidecar of the file
-// keeps the same name with its own suffix. Path returns an error if a folder
-// name, the file name, or a sidecar name is longer than MaxName bytes.
+// extension ext, relative to the destination root. Each sidecar of the
+// file keeps the same name with its own suffix. Path returns an error
+// if a folder name, the file name, or a sidecar name is longer than
+// MaxName bytes.
 func (l Layout) Path(id ident.Identity, ext string, sidecars ...string) (string, error) {
 	ext = strings.ToLower(ext)
 
@@ -124,9 +125,9 @@ func (l Layout) UnidentifiedPath(rel string) string {
 	return filepath.Join(l.Unidentified, rel)
 }
 
-// DVDPath returns the destination path of the VIDEO_TS folder name of a DVD
-// with identity id, relative to the destination root: the folder of the
-// movie holds it. A DVD can only be a movie.
+// DVDPath returns the destination path of the VIDEO_TS folder name of a
+// DVD with identity id, relative to the destination root: the folder of
+// the movie holds it. A DVD can only be a movie.
 func (l Layout) DVDPath(id ident.Identity, name string) (string, error) {
 	if id.Kind != ident.KindMovie {
 		return "", errors.New("a DVD can only be a movie")
@@ -141,23 +142,22 @@ func (l Layout) DVDPath(id ident.Identity, name string) (string, error) {
 	return filepath.Join(l.Movies, base, name), nil
 }
 
-// UnidentifiedDVDPath returns the destination path of the VIDEO_TS folder of
-// an unidentified DVD that is at rel relative to the source root. The folder
-// that holds it keeps its name, as an unidentified file does (see
-// UnidentifiedPath).
+// UnidentifiedDVDPath returns the destination path of the VIDEO_TS
+// folder of an unidentified DVD that is at rel relative to the source
+// root. The folder that holds it keeps its name, as an unidentified
+// file does (see UnidentifiedPath).
 func (l Layout) UnidentifiedDVDPath(rel string) string {
 	return filepath.Join(l.UnidentifiedPath(filepath.Dir(rel)), filepath.Base(rel))
 }
 
 // SidecarPath returns the destination path of a sidecar file, given the
-// destination path of its main file and the sidecar suffix (for example
-// ".en.forced.srt").
+// destination path of its main file and the sidecar suffix (for example ".en.forced.srt").
 func SidecarPath(mainDst, suffix string) string {
 	return strings.TrimSuffix(mainDst, filepath.Ext(mainDst)) + suffix
 }
 
-// videoBase returns "Title (Year) [tmdbid-N]", the folder name of a movie or
-// a series.
+// videoBase returns "Title (Year) [tmdbid-N]", the folder name of a
+// movie or a series.
 func videoBase(id ident.Identity) (string, error) {
 	title := Sanitize(id.Title)
 	if title == "" {
@@ -182,9 +182,9 @@ func titleYear(title string, year int) string {
 }
 
 // Sanitize makes s safe as a path component. It uses the "smart"
-// replacements of Radarr for characters that filesystems or Jellyfin do not
-// permit, and removes control characters, extra whitespace, and dots and
-// spaces at either end.
+// replacements of Radarr for characters that filesystems or Jellyfin do
+// not permit, and removes control characters, extra whitespace, and
+// dots and spaces at either end.
 func Sanitize(s string) string {
 	s = strings.ReplaceAll(s, ": ", " - ")
 

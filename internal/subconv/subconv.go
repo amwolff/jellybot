@@ -1,5 +1,5 @@
-// Package subconv converts subtitles in .txt files to SubRip with ffmpeg:
-// Jellyfin does not read .txt subtitles.
+// Package subconv converts subtitles in .txt files to SubRip with
+// ffmpeg: Jellyfin does not read .txt subtitles.
 package subconv
 
 import (
@@ -15,10 +15,10 @@ import (
 	"time"
 )
 
-// demuxers are the ffmpeg demuxers of the formats of media.TextSubtitleFormat
-// that Convert converts. ffmpeg reads TMPlayer with its VPlayer demuxer.
-// Naming the demuxer avoids a wrong guess, for example LRC for a short
-// MPL2 file.
+// demuxers are the ffmpeg demuxers of the formats of
+// media.TextSubtitleFormat that Convert converts. ffmpeg reads TMPlayer
+// with its VPlayer demuxer. Naming the demuxer avoids a wrong guess,
+// for example LRC for a short MPL2 file.
 var demuxers = map[string]string{
 	"MicroDVD":  "microdvd",
 	"MPL2":      "mpl2",
@@ -26,8 +26,7 @@ var demuxers = map[string]string{
 	"TMPlayer":  "vplayer",
 }
 
-// Converts reports whether Convert converts subtitles in format (see
-// media.TextSubtitleFormat).
+// Converts reports whether Convert converts subtitles in format (see media.TextSubtitleFormat).
 func Converts(format string) bool {
 	_, ok := demuxers[format]
 	return ok
@@ -38,8 +37,8 @@ type Converter struct {
 	FFmpeg, FFprobe string
 }
 
-// Find returns a Converter for the ffmpeg and ffprobe in PATH, or nil if
-// one of them is missing.
+// Find returns a Converter for the ffmpeg and ffprobe in PATH, or nil
+// if one of them is missing.
 func Find() *Converter {
 	ffmpeg, err := exec.LookPath("ffmpeg")
 	if err != nil {
@@ -98,8 +97,8 @@ func (c *Converter) Convert(ctx context.Context, src, dst, format, video string)
 // ErrNoFrameRate is returned when ffprobe gives no frame rate for a video.
 var ErrNoFrameRate = errors.New("subconv: ffprobe gave no frame rate")
 
-// frameRate returns the frame rate of the first video stream of the file
-// at path, as a fraction such as "24000/1001".
+// frameRate returns the frame rate of the first video stream of the
+// file at path, as a fraction such as "24000/1001".
 func (c *Converter) frameRate(ctx context.Context, path string) (string, error) {
 	var stdout, stderr bytes.Buffer
 	// FFprobe comes from exec.LookPath or from the tests.

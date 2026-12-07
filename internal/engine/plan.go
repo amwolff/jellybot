@@ -46,8 +46,8 @@ const (
 	StatusPresent
 	// StatusConflict means that the apply step must not touch the row.
 	StatusConflict
-	// StatusNoName means that the identity gives no valid destination name,
-	// for example because the name is too long.
+	// StatusNoName means that the identity gives no valid destination
+	// name, for example because the name is too long.
 	StatusNoName
 )
 
@@ -58,19 +58,18 @@ type Sidecar struct {
 	Suffix string
 	Size   int64
 	// Format is the format of the subtitles in a .txt file (see
-	// media.TextSubtitleFormat). The apply step converts them to SubRip,
-	// unless they are SubRip.
+	// media.TextSubtitleFormat). The apply step converts them to
+	// SubRip, unless they are SubRip.
 	Format string
 }
 
-// AlbumImage is an image of an album, such as its cover (see
-// media.IsAlbumImage).
+// AlbumImage is an image of an album, such as its cover (see media.IsAlbumImage).
 type AlbumImage struct {
 	// Rel is relative to the source root.
 	Rel  string
 	Size int64
-	// Dest is relative to the destination root. It is empty if the image
-	// stays in the source, and then Note tells why.
+	// Dest is relative to the destination root. It is empty if the
+	// image stays in the source, and then Note tells why.
 	Dest string
 	Note string
 }
@@ -92,8 +91,8 @@ type Warning struct {
 
 // Row is one media file and its plan, or one DVD: its VIDEO_TS folder.
 type Row struct {
-	// Rel is relative to the source root. Size is the size of the file, or
-	// the size of all the parts of a DVD.
+	// Rel is relative to the source root. Size is the size of the file,
+	// or the size of all the parts of a DVD.
 	Rel      string
 	Size     int64
 	ModTime  time.Time
@@ -102,8 +101,8 @@ type Row struct {
 	Warnings []Warning
 	// Parts are the files of a DVD, in its VIDEO_TS folder.
 	Parts []Part
-	// AlbumImages are the images of the album of an audio file. Walk gives
-	// the same images to each audio file of an album (see albumImages).
+	// AlbumImages are the images of the album of an audio file. Walk
+	// gives the same images to each audio file of an album (see albumImages).
 	AlbumImages []AlbumImage
 
 	State  State
@@ -123,8 +122,8 @@ type Row struct {
 	// Note explains StatusConflict and StatusNoName.
 	Note string
 	// Images are the album images that go with the row: Recompute gives
-	// the images of an album to one row of the album that the apply step
-	// includes.
+	// the images of an album to one row of the album that the apply
+	// step includes.
 	Images []AlbumImage
 
 	// Outcome of the apply step.
@@ -202,8 +201,8 @@ type Counts struct {
 	Total, Busy, Matched, Ambiguous, Unmatched, Failed int
 	Ready, Conflicts                                   int
 	ReadyBytes                                         int64
-	// Warnings counts the warnings of the rows that are not skipped, and
-	// ReadyWarnings those of the rows that the apply step includes.
+	// Warnings counts the warnings of the rows that are not skipped,
+	// and ReadyWarnings those of the rows that the apply step includes.
 	Warnings, ReadyWarnings int
 	// Others counts the other files of the scan (see Walk).
 	Others int
@@ -215,18 +214,17 @@ type Plan struct {
 	Layout jellyfin.Layout
 	Gen    int
 	Rows   []*Row
-	// Others are the other files of the scan (see Walk), relative to the
-	// source root. The apply step leaves them in the source.
+	// Others are the other files of the scan (see Walk), relative to
+	// the source root. The apply step leaves them in the source.
 	Others []string
 	Done   bool
 	Err    error
 
 	index map[string]*Row
-	// imageDisk holds the last disk check of each album image, by source
-	// path.
+	// imageDisk holds the last disk check of each album image, by
+	// source path.
 	imageDisk map[string]diskCheck
-	// dirty means that an event changed the plan after the last
-	// Recompute.
+	// dirty means that an event changed the plan after the last Recompute.
 	dirty bool
 }
 
@@ -241,10 +239,10 @@ func (p *Plan) Row(rel string) *Row {
 	return p.index[rel]
 }
 
-// Sync computes the destinations again if events changed the plan. Handle
-// does not do this itself, because a large scan sends many events and each
-// computation examines every row; Sync lets the owner do it once for many
-// events (for example, once for each rendered frame).
+// Sync computes the destinations again if events changed the plan.
+// Handle does not do this itself, because a large scan sends many
+// events and each computation examines every row; Sync lets the owner
+// do it once for many events (for example, once for each rendered frame).
 func (p *Plan) Sync() {
 	if p.dirty {
 		p.Recompute()
@@ -349,8 +347,8 @@ func (p *Plan) Counts() Counts {
 	return c
 }
 
-// warnings returns the number of the warnings of r, with the album images
-// that stay in the source.
+// warnings returns the number of the warnings of r, with the album
+// images that stay in the source.
 func (r *Row) warnings() int {
 	n := len(r.Warnings)
 	for _, c := range r.Images {
@@ -424,9 +422,9 @@ func (p *Plan) Recompute() {
 	p.placeAlbumImages()
 }
 
-// checkDVDFolders makes sure that no other row goes to the folder of a DVD:
-// Jellyfin plays a folder with a VIDEO_TS folder in it as the DVD, and does
-// not see the other videos in it.
+// checkDVDFolders makes sure that no other row goes to the folder of a
+// DVD: Jellyfin plays a folder with a VIDEO_TS folder in it as the DVD,
+// and does not see the other videos in it.
 func (p *Plan) checkDVDFolders() {
 	dvds := make(map[string]*Row) // the folder of a VIDEO_TS folder → its row
 	for _, r := range p.Rows {
@@ -445,10 +443,10 @@ func (p *Plan) checkDVDFolders() {
 	}
 }
 
-// placeAlbumImages gives the images of each album to the first row of the
-// album that the apply step includes. The images go to the directory of the
-// tracks, if all the tracks of the album that have a destination go to one
-// directory.
+// placeAlbumImages gives the images of each album to the first row of
+// the album that the apply step includes. The images go to the
+// directory of the tracks, if all the tracks of the album that have a
+// destination go to one directory.
 func (p *Plan) placeAlbumImages() {
 	type album struct {
 		images []AlbumImage
@@ -545,16 +543,17 @@ func (p *Plan) InvalidateDisk() {
 	clear(p.imageDisk)
 }
 
-// diskCheck is the last disk check of an album image, for the destination
-// dest.
+// diskCheck is the last disk check of an album image, for the
+// destination dest.
 type diskCheck struct {
 	dest   string
 	status Status
 	note   string
 }
 
-// checkAlbumImage compares the destination dest of the album image c with
-// the files on disk. It examines the disk only when the destination changed.
+// checkAlbumImage compares the destination dest of the album image c
+// with the files on disk. It examines the disk only when the
+// destination changed.
 func (p *Plan) checkAlbumImage(c AlbumImage, dest string) (Status, string) {
 	if d, ok := p.imageDisk[c.Rel]; ok && d.dest == dest {
 		return d.status, d.note
@@ -641,8 +640,8 @@ func (p *Plan) examine(rel string, size int64, dest string) (Status, string) {
 	return StatusConflict, "a different file is at " + dest
 }
 
-// sameContents compares the file at src (of size bytes) with the file at
-// dst by size and OpenSubtitles hash, or byte by byte for small files.
+// sameContents compares the file at src (of size bytes) with the file
+// at dst by size and OpenSubtitles hash, or byte by byte for small files.
 func sameContents(src, dst string, size int64, dstInfo fs.FileInfo) (bool, error) {
 	if !dstInfo.Mode().IsRegular() || dstInfo.Size() != size {
 		return false, nil
@@ -679,17 +678,17 @@ type Op struct {
 	Size     int64
 	// Sidecar is true for a sidecar or an album image of Row.
 	Sidecar bool
-	// Files, if set, are the names of the files in the directory Src that
-	// the operation copies or moves into the new directory Dst, as one
-	// unit: the parts of a DVD (see fsop.ApplyDir).
+	// Files, if set, are the names of the files in the directory Src
+	// that the operation copies or moves into the new directory Dst, as
+	// one unit: the parts of a DVD (see fsop.ApplyDir).
 	Files []string
 	// Convert, if set, writes the file Src in another format to the
 	// temporary file dst (see fsop.Applier.Convert).
 	Convert func(ctx context.Context, src, dst string) error
 }
 
-// Ops returns the operations for the included rows: each main file, then
-// its sidecars and its album images.
+// Ops returns the operations for the included rows: each main file,
+// then its sidecars and its album images.
 func (p *Plan) Ops() []Op {
 	p.Sync()
 	var ops []Op

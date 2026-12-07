@@ -25,13 +25,13 @@ const (
 	providerMusicBrainz = "musicbrainz"
 )
 
-// maxLengthDiff is the most that the length of an audio file can differ from
-// the length of the track that its position in an album gives it.
+// maxLengthDiff is the most that the length of an audio file can differ
+// from the length of the track that its position in an album gives it.
 const maxLengthDiff = 10 * time.Second
 
 // override is an identity that the user gives in a name of the form
-// "<provider>:<ID>". The name is that of a file, without its extension, or
-// that of a directory of audio files.
+// "<provider>:<ID>". The name is that of a file, without its extension,
+// or that of a directory of audio files.
 type override struct {
 	provider string
 	// id is a TMDB ID, an IMDb ID ("tt…"), or an MBID.
@@ -56,8 +56,8 @@ var (
 	episodePattern = regexp.MustCompile(`^s([0-9]{1,3})e([0-9]{1,4})$`)
 )
 
-// parseOverride parses name, without regard to case. ok reports whether name
-// starts with a provider; err is then set if the rest is not valid.
+// parseOverride parses name, without regard to case. ok reports whether
+// name starts with a provider; err is then set if the rest is not valid.
 func parseOverride(name string) (o override, ok bool, err error) {
 	provider, rest, found := strings.Cut(strings.ToLower(strings.TrimSpace(name)), ":")
 	if !found {
@@ -102,8 +102,8 @@ func stem(path string) string {
 	return strings.TrimSuffix(name, filepath.Ext(name))
 }
 
-// videoOverride identifies a video whose name is o. res holds the key of the
-// file, if it has one.
+// videoOverride identifies a video whose name is o. res holds the key
+// of the file, if it has one.
 func (x *Identifier) videoOverride(ctx context.Context, o override, res Result, progress func(string)) (Result, error) {
 	id := Identity{Kind: KindMovie, Source: SourceName, Detail: "file name " + o.String()}
 	if o.hasEpisode {
@@ -167,9 +167,9 @@ func (x *Identifier) videoOverride(ctx context.Context, o override, res Result, 
 	return res, nil
 }
 
-// dvd identifies the DVD whose VIDEO_TS folder is at f.Path from the name of
-// the folder that holds it, which must be of the form "<provider>:<ID>": no
-// provider knows the contents of a DVD folder.
+// dvd identifies the DVD whose VIDEO_TS folder is at f.Path from the
+// name of the folder that holds it, which must be of the form
+// "<provider>:<ID>": no provider knows the contents of a DVD folder.
 func (x *Identifier) dvd(ctx context.Context, f File, progress func(string)) (Result, error) {
 	o, ok, err := parseOverride(filepath.Base(filepath.Dir(f.Path)))
 	switch {
@@ -194,8 +194,8 @@ func (x *Identifier) dvd(ctx context.Context, f File, progress func(string)) (Re
 }
 
 // audioOverride identifies an audio file from its name, which gives a
-// recording, or from the name of the nearest directory above it that gives a
-// release. ok is false if neither name is an override.
+// recording, or from the name of the nearest directory above it that
+// gives a release. ok is false if neither name is an override.
 func (x *Identifier) audioOverride(ctx context.Context, f File, progress func(string)) (res Result, ok bool, err error) {
 	o, isFile, fileErr := parseOverride(stem(f.Path))
 	dir, album, isAlbum, albumErr := albumOverride(filepath.Dir(f.Path))
@@ -249,8 +249,8 @@ func (x *Identifier) audioOverride(ctx context.Context, f File, progress func(st
 	return res, true, nil
 }
 
-// albumOverride returns the nearest directory at or above dir whose name is
-// a MusicBrainz override.
+// albumOverride returns the nearest directory at or above dir whose
+// name is a MusicBrainz override.
 func albumOverride(dir string) (string, override, bool, error) {
 	for {
 		o, ok, err := parseOverride(filepath.Base(dir))
@@ -325,10 +325,10 @@ func (x *Identifier) releaseTrack(ctx context.Context, releaseID, recordingID st
 	return Identity{}, fmt.Sprintf("MusicBrainz release %s does not have recording %s", releaseID, recordingID), nil
 }
 
-// trackInAlbum gives the audio file at path a track of the release that the
-// name of dir gives. A file below dir whose own name gives a recording takes
-// the track of that recording. The other files take the other tracks in
-// order, and each must be as long as its track.
+// trackInAlbum gives the audio file at path a track of the release that
+// the name of dir gives. A file below dir whose own name gives a
+// recording takes the track of that recording. The other files take the
+// other tracks in order, and each must be as long as its track.
 func (x *Identifier) trackInAlbum(ctx context.Context, dir string, album override, path string) (Identity, string, error) {
 	rel, reason, err := x.release(ctx, album.id)
 	if err != nil || reason != "" {
@@ -385,9 +385,9 @@ func (x *Identifier) trackInAlbum(ctx context.Context, dir string, album overrid
 	return id, "", nil
 }
 
-// albumFiles returns the audio files below dir in the order of comparePaths,
-// relative to dir. It ignores hidden names, and directories whose names give
-// other releases.
+// albumFiles returns the audio files below dir in the order of
+// comparePaths, relative to dir. It ignores hidden names, and
+// directories whose names give other releases.
 func albumFiles(dir string) ([]string, error) {
 	var files []string
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
@@ -422,8 +422,8 @@ func albumFiles(dir string) ([]string, error) {
 	return files, err
 }
 
-// comparePaths orders paths directory by directory, and names in natural
-// order.
+// comparePaths orders paths directory by directory, and names in
+// natural order.
 func comparePaths(a, b string) int {
 	as, bs := strings.Split(a, string(filepath.Separator)), strings.Split(b, string(filepath.Separator))
 	for i := range min(len(as), len(bs)) {
@@ -434,9 +434,9 @@ func comparePaths(a, b string) int {
 	return cmp.Compare(len(as), len(bs))
 }
 
-// compareNatural orders names as a person does: a run of digits is a number
-// ("2" is before "10"), and the case of letters matters only between names
-// that are otherwise the same.
+// compareNatural orders names as a person does: a run of digits is a
+// number ("2" is before "10"), and the case of letters matters only
+// between names that are otherwise the same.
 func compareNatural(a, b string) int {
 	x, y := strings.ToLower(a), strings.ToLower(b)
 	for x != "" && y != "" {

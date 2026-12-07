@@ -1,6 +1,7 @@
 // Package ident identifies media files with deterministic methods: file
-// hashes, exact file sizes, embedded tags, and audio fingerprints. A file or
-// directory name of the form "<provider>:<ID>" goes before these methods.
+// hashes, exact file sizes, embedded tags, and audio fingerprints. A
+// file or directory name of the form "<provider>:<ID>" goes before
+// these methods.
 package ident
 
 // Kind is the kind of an identified file.
@@ -24,8 +25,7 @@ const (
 	SourceName = "name"
 )
 
-// Identity is what a file is, with the names that its destination path
-// needs.
+// Identity is what a file is, with the names that its destination path needs.
 type Identity struct {
 	Kind   Kind
 	Source string
@@ -36,8 +36,7 @@ type Identity struct {
 	Links int
 
 	// Movies and episodes. For an episode, TMDBID and IMDbID belong to
-	// the series, and Title and Year are the series name and first-air
-	// year.
+	// the series, and Title and Year are the series name and first-air year.
 	TMDBID       int
 	IMDbID       string
 	Title        string
