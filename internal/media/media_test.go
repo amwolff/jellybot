@@ -19,6 +19,7 @@ func TestClassify(t *testing.T) {
 		"clip.flv":                            Video,
 		"old.RMVB":                            Video,
 		"recording.dvr-ms":                    Video,
+		"tmdb:603.ISO":                        Video,
 		"song.flac":                           Audio,
 		"song.M4A":                            Audio,
 		"movie.en.forced.srt":                 Sidecar,
@@ -30,6 +31,19 @@ func TestClassify(t *testing.T) {
 	for name, want := range tests {
 		if got := Classify(name); got != want {
 			t.Errorf("Classify(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
+
+func TestIsDiscImage(t *testing.T) {
+	for name, want := range map[string]bool{
+		"tmdb:603.iso": true,
+		"Disc.ISO":     true,
+		"movie.mkv":    false,
+		"iso":          false,
+	} {
+		if got := IsDiscImage(name); got != want {
+			t.Errorf("IsDiscImage(%q) = %v, want %v", name, got, want)
 		}
 	}
 }

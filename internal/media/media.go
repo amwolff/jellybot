@@ -47,7 +47,7 @@ func set(exts ...string) map[string]bool {
 var (
 	videoExts = set(".mkv", ".mk3d", ".mp4", ".m4v", ".avi", ".divx", ".xvid", ".mov", ".wmv", ".asf",
 		".ts", ".m2ts", ".mts", ".m2t", ".webm", ".mpg", ".mpeg", ".mpe", ".ogm", ".ogv", ".flv", ".f4v",
-		".rm", ".rmvb", ".3gp", ".3g2", ".mxf", ".dv", ".wtv", ".dvr-ms")
+		".rm", ".rmvb", ".3gp", ".3g2", ".mxf", ".dv", ".wtv", ".dvr-ms", ".iso")
 	audioExts    = set(".mp3", ".flac", ".m4a", ".aac", ".ogg", ".oga", ".opus", ".wav", ".wma", ".ape", ".wv", ".aiff", ".aif", ".dsf", ".mka")
 	subtitleExts = set(".srt", ".ass", ".ssa", ".vtt", ".sub", ".idx", ".sup")
 	lyricExts    = set(".lrc", ".elrc")
@@ -65,6 +65,12 @@ func Classify(name string) Kind {
 		return Sidecar
 	}
 	return Other
+}
+
+// IsDiscImage reports whether name is a disc image, which Jellyfin plays as
+// one video: a DVD or a Blu-ray.
+func IsDiscImage(name string) bool {
+	return strings.EqualFold(filepath.Ext(name), ".iso")
 }
 
 // IsSubtitle reports whether name is a subtitle file that Jellyfin reads

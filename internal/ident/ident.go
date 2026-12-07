@@ -238,6 +238,12 @@ func (x *Identifier) video(ctx context.Context, f File, progress func(string)) (
 		}
 	}
 
+	if media.IsDiscImage(f.Path) {
+		// No provider knows the contents of a disc image.
+		res.Reason = "name a disc image tmdb:<ID> or imdb:<tt ID>"
+		return res, nil
+	}
+
 	var reasons []string
 
 	if x.OpenSubtitles != nil {

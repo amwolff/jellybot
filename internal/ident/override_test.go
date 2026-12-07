@@ -161,6 +161,29 @@ func TestDVD(t *testing.T) {
 	}
 }
 
+func TestDiscImage(t *testing.T) {
+	x, api := setup(t)
+	dir := t.TempDir()
+
+	res, err := x.Identify(context.Background(), testFile(t, dir, "tmdb:603.ISO", 1, 300_000), nil)
+	if err != nil || res.Identity == nil || res.Identity.TMDBID != 603 {
+		t.Fatalf("by name = %+v, %v", res, err)
+	}
+	// The contents keep the identity under another name.
+	res, err = x.Identify(context.Background(), testFile(t, dir, "renamed.iso", 1, 300_000), nil)
+	if err != nil || res.Identity == nil || res.Identity.TMDBID != 603 {
+		t.Fatalf("after the name = %+v, %v", res, err)
+	}
+
+	res, err = x.Identify(context.Background(), testFile(t, dir, "The Matrix.iso", 2, 300_000), nil)
+	if err != nil || res.Identity != nil || res.Reason != "name a disc image tmdb:<ID> or imdb:<tt ID>" {
+		t.Fatalf("without a name = %+v, %v", res, err)
+	}
+	if n := api.count("/os/") + api.count("/srr/"); n != 0 {
+		t.Errorf("%d hash lookups for disc images", n)
+	}
+}
+
 func TestVideoOverrideRecord(t *testing.T) {
 	x, api := setup(t)
 	dir := t.TempDir()
