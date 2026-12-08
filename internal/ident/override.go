@@ -39,12 +39,17 @@ type override struct {
 	// season and episode are valid if hasEpisode is set.
 	hasEpisode      bool
 	season, episode int
+	// part is the number of the part of a movie in several files, or 0.
+	part int
 }
 
 func (o override) String() string {
 	s := o.provider + ":" + o.id
-	if o.hasEpisode {
+	switch {
+	case o.hasEpisode:
 		s += fmt.Sprintf(":s%02de%02d", o.season, o.episode)
+	case o.part > 0:
+		s += fmt.Sprintf(":part%d", o.part)
 	}
 	return s
 }
@@ -54,6 +59,7 @@ var (
 	imdbIDPattern  = regexp.MustCompile(`^tt[0-9]+$`)
 	mbidPattern    = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 	episodePattern = regexp.MustCompile(`^s([0-9]{1,3})e([0-9]{1,4})$`)
+	partPattern    = regexp.MustCompile(`^part0*([1-9][0-9]?)$`)
 )
 
 // parseOverride parses name, without regard to case. ok reports whether
@@ -68,9 +74,9 @@ func parseOverride(name string) (o override, ok bool, err error) {
 	var form string
 	switch provider {
 	case providerTMDB:
-		idPattern, form = tmdbIDPattern, "tmdb:<ID> or tmdb:<ID>:s<season>e<episode>"
+		idPattern, form = tmdbIDPattern, "tmdb:<ID>, tmdb:<ID>:part<N>, or tmdb:<ID>:s<season>e<episode>"
 	case providerIMDb:
-		idPattern, form = imdbIDPattern, "imdb:<tt ID> or imdb:<tt ID>:s<season>e<episode>"
+		idPattern, form = imdbIDPattern, "imdb:<tt ID>, imdb:<tt ID>:part<N>, or imdb:<tt ID>:s<season>e<episode>"
 	case providerMusicBrainz:
 		idPattern, form = mbidPattern, "musicbrainz:<MBID>"
 	default:
@@ -79,21 +85,28 @@ func parseOverride(name string) (o override, ok bool, err error) {
 	o.provider = provider
 	err = errors.New("not " + form)
 
-	id, episode, hasEpisode := strings.Cut(rest, ":")
+	id, suffix, hasSuffix := strings.Cut(rest, ":")
 	if !idPattern.MatchString(id) {
 		return o, true, err
 	}
 	o.id = id
-	if hasEpisode {
-		m := episodePattern.FindStringSubmatch(episode)
-		if m == nil || provider == providerMusicBrainz {
-			return o, true, err
-		}
+	if !hasSuffix {
+		return o, true, nil
+	}
+	if provider == providerMusicBrainz {
+		return o, true, err
+	}
+	if m := episodePattern.FindStringSubmatch(suffix); m != nil {
 		o.hasEpisode = true
 		o.season, _ = strconv.Atoi(m[1])
 		o.episode, _ = strconv.Atoi(m[2])
+		return o, true, nil
 	}
-	return o, true, nil
+	if m := partPattern.FindStringSubmatch(suffix); m != nil {
+		o.part, _ = strconv.Atoi(m[1])
+		return o, true, nil
+	}
+	return o, true, err
 }
 
 // stem returns the name of the file at path without its extension.
@@ -105,7 +118,7 @@ func stem(path string) string {
 // videoOverride identifies a video whose name is o. res holds the key
 // of the file, if it has one.
 func (x *Identifier) videoOverride(ctx context.Context, o override, res Result, progress func(string)) (Result, error) {
-	id := Identity{Kind: KindMovie, Source: SourceName, Detail: "file name " + o.String()}
+	id := Identity{Kind: KindMovie, Source: SourceName, Detail: "file name " + o.String(), Part: o.part}
 	if o.hasEpisode {
 		id.Kind, id.Season, id.Episode = KindEpisode, o.season, o.episode
 	}
@@ -126,6 +139,8 @@ func (x *Identifier) videoOverride(ctx context.Context, o override, res Result, 
 			res.Reason = fmt.Sprintf("TMDB has no series %s", o.id)
 		case len(found.Movies) > 0:
 			id.TMDBID, id.IMDbID = found.Movies[0].ID, o.id
+		case o.part > 0:
+			res.Reason = fmt.Sprintf("TMDB has no movie %s; only a movie has parts", o.id)
 		case len(found.Episodes) > 0:
 			e := found.Episodes[0]
 			id.Kind, id.TMDBID, id.Season, id.Episode = KindEpisode, e.ShowID, e.SeasonNumber, e.EpisodeNumber
@@ -179,6 +194,8 @@ func (x *Identifier) dvd(ctx context.Context, f File, progress func(string)) (Re
 		return Result{Reason: "the folder name is " + err.Error()}, nil
 	case o.hasEpisode || o.provider == providerMusicBrainz:
 		return Result{Reason: "a DVD can only be a movie"}, nil
+	case o.part > 0:
+		return Result{Reason: "Jellyfin does not play DVD folders as parts of a movie"}, nil
 	case x.TMDB == nil:
 		return Result{Reason: "no TMDB key (TMDB gives the names of videos)"}, nil
 	}

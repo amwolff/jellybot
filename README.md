@@ -125,6 +125,7 @@ If jellybot cannot identify a file but you know what it is, give the file the na
 | `tmdb:1396:s01e02.mkv` | Season 1, episode 2 of the series with the TMDB ID 1396. |
 | `imdb:tt0133093.mkv` | The movie or the episode with this IMDb ID. |
 | `imdb:tt0903747:s01e02.mkv` | Season 1, episode 2 of the series with this IMDb ID. |
+| `tmdb:603:part1.avi` | Part 1 of the movie with the TMDB ID 603, which is in several files (see below). `imdb:tt0133093:part1.avi` works too. |
 | `musicbrainz:<recording MBID>.flac` | The MusicBrainz recording. |
 | `tmdb:603.iso` | A disc image of the movie with the TMDB ID 603, which must have a name (see [disc images](#how-identification-works)). |
 | `tmdb:603/VIDEO_TS/` | A DVD of the movie with the TMDB ID 603: the name goes on the folder that holds `VIDEO_TS`. |
@@ -132,6 +133,8 @@ If jellybot cannot identify a file but you know what it is, give the file the na
 The IDs are in the page addresses of the providers, for example `themoviedb.org/movie/603`, `imdb.com/title/tt0133093`, and `musicbrainz.org/recording/<MBID>`.
 
 If the name is not valid, or the provider does not have the ID, the file stays unmatched and its row tells why. Sidecars go with the file as usual: `tmdb:603.en.srt` goes with `tmdb:603.mkv`.
+
+**Movies in several files:** `tmdb:603:part1.avi` and `tmdb:603:part2.avi` become `The Matrix (1999) [tmdbid-603]-part1.avi` and `The Matrix (1999) [tmdbid-603]-part2.avi` in the folder of the movie, and Jellyfin plays them as one movie. Give each file of the movie a part name; Jellyfin does not join a part to a file without one. Only a movie has parts, and Jellyfin does not play DVD folders as parts.
 
 **Albums:** give a directory the name `musicbrainz:<release MBID>`. The audio files in it and in its subdirectories (`CD1` and `CD2`, for example) then get the tracks of that release:
 

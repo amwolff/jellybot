@@ -28,6 +28,8 @@ func TestParseOverride(t *testing.T) {
 		{"TMDB:1396:S01E02", override{provider: "tmdb", id: "1396", hasEpisode: true, season: 1, episode: 2}},
 		{" imdb:tt0133093 ", override{provider: "imdb", id: "tt0133093"}},
 		{"imdb:tt0903747:s0e105", override{provider: "imdb", id: "tt0903747", hasEpisode: true, season: 0, episode: 105}},
+		{"tmdb:603:part1", override{provider: "tmdb", id: "603", part: 1}},
+		{"IMDb:tt0133093:Part02", override{provider: "imdb", id: "tt0133093", part: 2}},
 		{"musicbrainz:" + mbRelease, override{provider: "musicbrainz", id: mbRelease}},
 		{"MusicBrainz:" + strings.ToUpper(mbRec1), override{provider: "musicbrainz", id: mbRec1}},
 	}
@@ -46,6 +48,8 @@ func TestParseOverride(t *testing.T) {
 	invalid := []string{
 		"tmdb:", "tmdb:abc", "tmdb:0", "tmdb:603:e2", "tmdb:603:s01e02:x", "tmdb:12345678901",
 		"imdb:133093", "imdb:tt", "musicbrainz:123", "musicbrainz:" + mbRec1 + ":s01e02",
+		"tmdb:603:part", "tmdb:603:part0", "tmdb:603:part100", "tmdb:603:part-1", "tmdb:603:cd1",
+		"tmdb:603:part1:s01e02", "musicbrainz:" + mbRec1 + ":part1",
 	}
 	for _, name := range invalid {
 		if _, ok, err := parseOverride(name); !ok || err == nil {
@@ -62,6 +66,8 @@ func TestVideoOverride(t *testing.T) {
 		"tv_episode_results":[{"id":62085,"show_id":1396,"season_number":1,"episode_number":1}]}`
 
 	movie := Identity{Kind: KindMovie, TMDBID: 603, Title: "The Matrix", Year: 1999}
+	part1, part2 := movie, movie
+	part1.Part, part2.Part = 1, 2
 	pilot := Identity{Kind: KindEpisode, TMDBID: 1396, Title: "Breaking Bad", Year: 2008, Season: 1, Episode: 1, EpisodeTitle: "Pilot"}
 	tests := []struct {
 		name string
@@ -73,6 +79,10 @@ func TestVideoOverride(t *testing.T) {
 		{"tmdb:1396:s01e01.mkv", &pilot},
 		{"imdb:tt0903747:S01E01.mkv", &pilot},
 		{"imdb:tt0959621.mkv", &pilot},
+		{"tmdb:603:part1.mkv", &part1},
+		{"imdb:tt0133093:PART2.avi", &part2},
+		{"imdb:tt0959621:part1.mkv", nil},
+		{"tmdb:999:part1.mkv", nil},
 		{"tmdb:999.mkv", nil},
 		{"tmdb:999:s01e01.mkv", nil},
 		{"tmdb:1396:s01e99.mkv", nil},
@@ -140,8 +150,9 @@ func TestDVD(t *testing.T) {
 	}
 	for folder, reason := range map[string]string{
 		"The Matrix":            "name the folder of a DVD tmdb:<ID> or imdb:<tt ID>",
-		"tmdb:abc":              "the folder name is not tmdb:<ID> or tmdb:<ID>:s<season>e<episode>",
+		"tmdb:abc":              "the folder name is not tmdb:<ID>, tmdb:<ID>:part<N>, or tmdb:<ID>:s<season>e<episode>",
 		"tmdb:1396:s01e01":      "a DVD can only be a movie",
+		"tmdb:603:part1":        "Jellyfin does not play DVD folders as parts of a movie",
 		"musicbrainz:" + mbRec1: "a DVD can only be a movie",
 		"imdb:tt0959621":        "tt0959621 is an episode; a DVD can only be a movie",
 		"tmdb:999":              "TMDB has no movie 999",
@@ -206,6 +217,15 @@ func TestVideoOverrideRecord(t *testing.T) {
 	res, err = x.Identify(context.Background(), plain, nil)
 	if err != nil || res.Identity == nil || res.Identity.TMDBID != 604 || res.Identity.Source != SourceName {
 		t.Fatalf("after the name = %+v, %v", res, err)
+	}
+
+	// So does the part of a movie.
+	if _, err = x.Identify(context.Background(), testFile(t, dir, "tmdb:603:part2.mkv", 4, 300_000), nil); err != nil {
+		t.Fatal(err)
+	}
+	res, err = x.Identify(context.Background(), testFile(t, dir, "matrix cd2.mkv", 4, 300_000), nil)
+	if err != nil || res.Identity == nil || res.Identity.TMDBID != 603 || res.Identity.Part != 2 {
+		t.Fatalf("after the part name = %+v, %v", res, err)
 	}
 }
 

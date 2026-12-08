@@ -691,6 +691,37 @@ func TestPlanSidecarCollision(t *testing.T) {
 	}
 }
 
+func TestPlanParts(t *testing.T) {
+	p := newPlan(t, t.TempDir(), t.TempDir(),
+		Row{Rel: "tmdb:603:part1.mkv", Size: 10, Sidecars: []Sidecar{{Rel: "tmdb:603:part1.en.srt", Suffix: ".en.srt", Size: 1}}},
+		Row{Rel: "tmdb:603:part2.mkv", Size: 10},
+	)
+	for i, rel := range []string{"tmdb:603:part1.mkv", "tmdb:603:part2.mkv"} {
+		id := movie("The Matrix", 1999, 603)
+		id.Part = i + 1
+		p.Handle(Identified{Gen: 1, Rel: rel, Result: ident.Result{Identity: id}})
+	}
+
+	dir := filepath.Join("Movies", "The Matrix (1999) [tmdbid-603]")
+	want := map[string]string{
+		"tmdb:603:part1.mkv":    filepath.Join(dir, "The Matrix (1999) [tmdbid-603]-part1.mkv"),
+		"tmdb:603:part1.en.srt": filepath.Join(dir, "The Matrix (1999) [tmdbid-603]-part1.en.srt"),
+		"tmdb:603:part2.mkv":    filepath.Join(dir, "The Matrix (1999) [tmdbid-603]-part2.mkv"),
+	}
+	got := map[string]string{}
+	for _, op := range p.Ops() {
+		got[op.Src] = op.Dst
+	}
+	if len(got) != len(want) {
+		t.Fatalf("ops = %v", got)
+	}
+	for rel, dst := range want {
+		if g := got[filepath.Join(p.Opts.Source, rel)]; g != filepath.Join(p.Opts.Dest, dst) {
+			t.Errorf("%s → %q, want %q", rel, g, dst)
+		}
+	}
+}
+
 func TestPlanWarnings(t *testing.T) {
 	p := newPlan(t, t.TempDir(), t.TempDir(),
 		Row{Rel: "a.mkv", Size: 10, Warnings: []Warning{{Rel: "a.txt", Text: "convert it"}}},

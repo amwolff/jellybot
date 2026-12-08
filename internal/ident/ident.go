@@ -124,6 +124,7 @@ func record(id Identity, source string) store.IdentRecord {
 		IMDbID:      id.IMDbID,
 		Season:      id.Season,
 		Episode:     id.Episode,
+		Part:        id.Part,
 		MBRecording: id.MBRecording,
 		MBRelease:   id.MBRelease,
 		Source:      source,
@@ -223,7 +224,7 @@ func (x *Identifier) video(ctx context.Context, f File, progress func(string)) (
 			progress(StageTMDB)
 			id, reason, err := x.resolveVideo(ctx, Identity{
 				Kind: Kind(rec.Kind), Source: rec.Source, TMDBID: rec.TMDBID, IMDbID: rec.IMDbID,
-				Season: rec.Season, Episode: rec.Episode,
+				Season: rec.Season, Episode: rec.Episode, Part: rec.Part,
 				Detail: fmt.Sprintf("recorded identity (%s, %s)", rec.Source, oshash.Hash(st.OSHash)),
 			})
 			if err != nil {

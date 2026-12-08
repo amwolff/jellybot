@@ -63,6 +63,11 @@ func (l Layout) Path(id ident.Identity, ext string, sidecars ...string) (string,
 			return "", err
 		}
 		lib, dirs, name = l.Movies, []string{base}, base
+		if id.Part > 0 {
+			// Jellyfin plays the parts of a movie in its folder as one
+			// video (see VideoFileStackingRules in its NamingOptions).
+			name += fmt.Sprintf("-part%d", id.Part)
+		}
 
 	case ident.KindEpisode:
 		series, err := videoBase(id)

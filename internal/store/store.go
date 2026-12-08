@@ -174,6 +174,7 @@ type IdentRecord struct {
 	IMDbID      string    `json:"imdbID,omitempty"`
 	Season      int       `json:"season,omitempty"`
 	Episode     int       `json:"episode,omitempty"`
+	Part        int       `json:"part,omitempty"`
 	MBRecording string    `json:"mbRecording,omitempty"`
 	MBRelease   string    `json:"mbRelease,omitempty"`
 	Score       float64   `json:"score,omitempty"` // of an AcoustID match

@@ -1,7 +1,9 @@
 package jellyfin
 
 import (
+	"fmt"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -49,6 +51,12 @@ func TestPath(t *testing.T) {
 			id:   ident.Identity{Kind: ident.KindMovie, Title: "The Matrix", Year: 1999, TMDBID: 603},
 			ext:  ".mkv",
 			want: "Movies/The Matrix (1999) [tmdbid-603]/The Matrix (1999) [tmdbid-603].mkv",
+		},
+		{
+			name: "part of a movie",
+			id:   ident.Identity{Kind: ident.KindMovie, Title: "The Matrix", Year: 1999, TMDBID: 603, Part: 2},
+			ext:  ".avi",
+			want: "Movies/The Matrix (1999) [tmdbid-603]/The Matrix (1999) [tmdbid-603]-part2.avi",
 		},
 		{
 			name: "movie, upper-case extension, colon",
@@ -133,6 +141,40 @@ func TestPath(t *testing.T) {
 				t.Fatalf("Path =\n  %s\nwant\n  %s", got, want)
 			}
 		})
+	}
+}
+
+// stackRule is the first of the VideoFileStackingRules of Jellyfin
+// (Emby.Naming/Common/NamingOptions.cs), without its lookbehind for a
+// bracket, which Go does not have. Jellyfin stacks the files whose
+// names give the same filename and part type.
+var stackRule = regexp.MustCompile(`(?i)^(?P<filename>.*?)[ _.-]+[\(\[]?(?P<parttype>cd|dvd|part|pt|dis[ck])[ _.-]*(?P<number>[0-9]+)[\)\]]?(?:\.[^.]+)?$`)
+
+func TestPathStacks(t *testing.T) {
+	for _, title := range []string{"The Matrix", "Harry Potter and the Deathly Hallows: Part 1", "Disc 2"} {
+		id := ident.Identity{Kind: ident.KindMovie, Title: title, Year: 2010, TMDBID: 12444}
+		whole, err := DefaultLayout.Path(id, ".mkv")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stackRule.MatchString(filepath.Base(whole)) {
+			t.Errorf("%s: Jellyfin would take a part in the name of the whole movie", whole)
+		}
+		base := strings.TrimSuffix(filepath.Base(whole), ".mkv")
+		for part := 1; part <= 12; part++ {
+			id.Part = part
+			p, err := DefaultLayout.Path(id, ".mkv")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if filepath.Dir(p) != filepath.Dir(whole) {
+				t.Errorf("part %d is in %s, the movie in %s", part, filepath.Dir(p), filepath.Dir(whole))
+			}
+			m := stackRule.FindStringSubmatch(filepath.Base(p))
+			if m == nil || m[1] != base || !strings.EqualFold(m[2], "part") || m[3] != fmt.Sprint(part) {
+				t.Errorf("%s: Jellyfin reads %q", p, m)
+			}
+		}
 	}
 }
 

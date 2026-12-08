@@ -44,6 +44,8 @@ type Identity struct {
 	Season       int
 	Episode      int
 	EpisodeTitle string
+	// Part is the number of the part of a movie in several files, or 0.
+	Part int
 
 	// Tracks. Artist is the album artist.
 	MBRecording string
